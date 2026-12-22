@@ -97,17 +97,27 @@ async function download(){
 function localize(){
  document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
  $('search').placeholder=tr('氏名・学生証番号・TINなど','Name, student ID, TIN...');
- $('lang').value=lang;if(raw){rerun();setup()} 
+ $('lang').value=lang;updateMode();if(raw){rerun();setup()} 
 }
+function taskMode(){return document.querySelector('[name=taskMode]:checked').value}
+function updateMode(){
+ const merge=taskMode()==='merge';
+ $('resultBox').hidden=merge;
+ $('rosterTitle').textContent=merge?tr('先生から回収した名簿（予備TIN記入済み）','Returned class rosters (spare TIN details included)'):tr('学生名簿（予備TIN記入済み）','Student roster (spare TIN details included)');
+}
+document.querySelectorAll('[name=taskMode]').forEach(el=>el.onchange=()=>{$('reset').click();const isMerge=taskMode()==='merge';document.querySelector('[name=sourceMode][value="'+(isMerge?'files':'sheets')+'"]').checked=true;$('roster').multiple=isMerge;updateMode()});
 $('lang').onchange=()=>{lang=$('lang').value;localize()};
 document.querySelectorAll('[name=sourceMode]').forEach(el=>el.onchange=()=>{$('roster').value='';$('roster').multiple=document.querySelector('[name=sourceMode]:checked').value==='files'});
 $('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true;raw=null;data=null;logs=[];$('msg').textContent=tr('読み込み中','Reading files');try{
  if(!window.XLSX)throw Error(tr('Excelライブラリを読み込めません。通信を確認してください','Excel library unavailable; check connection'));
- const base=await readFiles([...$('roster').files],'roster'),extra=await readFiles([...$('extra').files],'roster'),results=await readFiles([...$('result').files],'result');
+ const merge=taskMode()==='merge';
+ if(!$('roster').files.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
+ if(!merge&&!$('result').files.length)throw Error(tr('Versant受験結果を選択してください','Select Versant test results'));
+ const input=await readFiles([...$('roster').files],'roster'),base=merge?[]:input,extra=merge?input:[],results=merge?[]:await readFiles([...$('result').files],'result');
  if(!base.length&&!extra.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
- raw={base,extra,results,hasResults:$('result').files.length>0};rerun();tab=raw.hasResults?'students':'roster';setup();$('msg').textContent=tr('処理完了','Complete');
+ raw={base,extra,results,hasResults:!merge};rerun();tab=raw.hasResults?'students':'roster';$('mode').value=merge?'roster':'all';$('mode').onchange();setup();$('msg').textContent=tr('処理完了','Complete');
  }catch(e){$('msg').textContent=e.message;raw=null;data=null}finally{b.disabled=false}};
-$('reset').onclick=()=>{for(const id of ['roster','extra','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false};
+$('reset').onclick=()=>{for(const id of ['roster','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false};
 document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
 for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
 $('mode').onchange=()=>{$('classOut').hidden=$('mode').value!=='class'};
