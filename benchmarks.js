@@ -35,18 +35,9 @@ function benchmarkContext(a){
  const b=bandData(selected,reference,p,pct);
  return {...b,name:g?groups.find(x=>x[0]===g)?.[1]:tr('選択対象全体','Selected total'),unit:a.mode};
 }
-function bandSeries(b){
- return [['cm',tr('対象平均','Selected mean'),'#527eaa'],['fm',tr('学部平均','Faculty mean'),'#84949d'],['ct',tr('対象上位','Selected top')+' '+b.p+'%','#d17b39'],['ft',tr('学部上位','Faculty top')+' '+b.p+'%','#27877b']].map(([key,name,color])=>({key,name,color,vs:skills.map(([k])=>b.rows.find(r=>r.k===k)[key])}));
-}
-function benchmarkRadar(b){
- const lines=bandSeries(b),{min,max}=b.scale,w=760,h=430,cx=380,cy=205,R=135,svg=graphBase(w,h,tr('上位集団との技能プロフィール比較','Upper-band skill profiles'));
- const point=(i,v)=>[cx+R*(v-min)/(max-min)*Math.sin(i*Math.PI*2/5),cy-R*(v-min)/(max-min)*Math.cos(i*Math.PI*2/5)];
- for(let j=1;j<=4;j++){const v=min+(max-min)*j/4;svg.append(svgNode('polygon',{points:skills.map((_,i)=>point(i,v).join(',')).join(' '),fill:'none',stroke:'#d4dfe7'}),svgNode('text',{x:cx+4,y:point(0,v)[1]+11,fill:'#637789'},pFmt(v)))}
- skills.forEach(([,label],i)=>{const [x,y]=point(i,max),a=Math.sin(i*Math.PI*2/5),c=Math.cos(i*Math.PI*2/5);svg.append(svgNode('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#d4dfe7'}),svgNode('text',{x:x+15*a,y:y-15*c+4,'text-anchor':a>.2?'start':a<-.2?'end':'middle',fill:'#18344d'},label))});
- lines.forEach((line,i)=>{if(line.vs.every(v=>v!==null))svg.append(svgNode('polygon',{points:line.vs.map((v,i)=>point(i,v).join(',')).join(' '),fill:line.color,'fill-opacity':.05,stroke:line.color,'stroke-width':2,'stroke-dasharray':line.key==='fm'?'5 4':'none'}));
- line.vs.forEach((v,j)=>{if(v===null)return;const p=point(j,v),dot=svgNode('circle',{cx:p[0],cy:p[1],r:3.5,fill:line.color});dot.append(svgNode('title',{},line.name+' / '+skills[j][1]+': '+pFmt(v)));svg.append(dot)});
- const lx=35+(i%2)*350,ly=375+Math.floor(i/2)*24;svg.append(svgNode('rect',{x:lx,y:ly-9,width:12,height:10,fill:line.color}),svgNode('text',{x:lx+18,y:ly,fill:'#18344d'},line.name));
- });return svg;
+function benchmarkRadarData(b,a){
+ const series=[{name:tr('対象平均','Selected mean'),rs:b.rs},{name:tr('学部平均','Faculty mean'),rs:b.ref},{name:tr('対象上位','Selected top')+' '+b.p+'%',rs:b.ct.rows},{name:tr('学部上位','Faculty top')+' '+b.p+'%',rs:b.ft.rows}];
+ return radarData(series,radarReference(a),$('radarOutliers').value);
 }
 function benchmarkGap(b){
  const w=850,h=metrics.length*65+92,left=220,right=80,svg=graphBase(w,h,tr('上位集団・パーセンタイルとの差（基準 − 対象平均）','Reference minus selected mean'));
@@ -69,7 +60,7 @@ function renderBenchmark(a){
  const b=benchmarkContext(a),frac=t=>t.total?pFmt(100*t.rows.length/t.total)+'%':'—';
  $('benchSummary').textContent=b.name+' / '+tr('対象','Selected')+' n='+b.rs.length+' / '+tr('学部','Faculty')+' n='+b.ref.length+' / '+tr('対象上位','Selected top')+' n='+b.ct.rows.length+' ('+frac(b.ct)+', Overall ≥ '+pFmt(b.ct.cutoff)+') / '+tr('学部上位','Faculty top')+' n='+b.ft.rows.length+' ('+frac(b.ft)+', Overall ≥ '+pFmt(b.ft.cutoff)+') / '+tr('Overall欠損除外','Excluded missing Overall')+': '+b.excludedSelected+' / '+b.excludedReference;
  $('profileScaleNote').textContent=b.scale.out?tr('10〜90の範囲外の得点あり。軸を拡張しています。','Scores outside 10–90; axes expanded.'):tr('得点軸は原則10〜90。Fluency・Pronunciationの尺度は要確認。','Score axes normally 10–90; verify Fluency and Pronunciation scales.');
- $('benchRadar').replaceChildren(benchmarkRadar(b));$('benchGap').replaceChildren(benchmarkGap(b));$('benchQuartile').replaceChildren(bandQuartileChart(b));
+ const rd=benchmarkRadarData(b,a);$('benchRadar').replaceChildren(drawRadar(rd,tr('上位集団との技能プロフィール比較','Upper-band skill profiles')));radarDetails('benchRadarTable',rd);$('benchGap').replaceChildren(benchmarkGap(b));$('benchQuartile').replaceChildren(bandQuartileChart(b));
  pTable('benchTable',['Skill',tr('対象平均','Selected mean'),'N',tr('学部平均','Faculty mean'),'N',tr('対象上位平均','Selected top mean'),'N',tr('学部上位平均','Faculty top mean'),'N','P'+b.percentile,'N',tr('対象上位−対象平均','Selected top − mean'),tr('学部上位−対象平均','Faculty top − mean'),tr('P値−対象平均','Percentile − mean')],b.rows.map(r=>[r.label,pFmt(r.cm),r.cn,pFmt(r.fm),r.fn,pFmt(r.ct),r.ctn,pFmt(r.ft),r.ftn,pFmt(r.pv),r.pn,pFmt(r.cGap),pFmt(r.fGap),pFmt(r.pGap)]));
  $('benchCutoffs').textContent='Q1 / Q2 / Q3: '+b.q.cuts.map(pFmt).join(' / ')+'　'+b.groups.map((g,i)=>'Q'+(i+1)+' n='+g.rows.length).join('　');
  pTable('benchQuartileTable',['Skill',...b.groups.flatMap((g,i)=>['Q'+(i+1)+' '+tr('平均','Mean'),'N'])],metrics.map(([k,label],i)=>[label,...b.groups.flatMap(g=>[pFmt(g.stats[i].mean),g.stats[i].n])]));
@@ -83,6 +74,7 @@ function appendBenchmarkExport(wb,a){
  const b=benchmarkContext(a),round=pRound;
  const rows=[['Selected',b.name],['Unit',b.unit],['Delivery',$('statDelivery').value||'All'],['Upper band %',b.p],['Selected eligible N',b.rs.length],['Faculty eligible N',b.ref.length],['Selected top N',b.ct.rows.length],['Faculty top N',b.ft.rows.length],['Selected cutoff',b.ct.cutoff??''],['Faculty cutoff',b.ft.cutoff??''],['Percentile',b.percentile],['Missing Overall excluded selected',b.excludedSelected],['Missing Overall excluded faculty',b.excludedReference],['Skill','Selected mean','N','Faculty mean','N','Selected top mean','N','Faculty top mean','N','Faculty percentile','N','Selected top − mean','Faculty top − mean','Percentile − mean'],...b.rows.map(r=>[r.label,round(r.cm),r.cn,round(r.fm),r.fn,round(r.ct),r.ctn,round(r.ft),r.ftn,round(r.pv),r.pn,round(r.cGap),round(r.fGap),round(r.pGap)])];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Score bands');
+ radarExport(wb,'Score band radar',benchmarkRadarData(b,a));
  const qr=[['Overall Q1','Overall Q2','Overall Q3'],b.q.cuts.map(round),['Band','Band N','Skill','Valid N','Mean','Sample SD']];b.groups.forEach((g,i)=>g.stats.forEach(r=>qr.push(['Q'+(i+1),g.rows.length,r.label,r.n,round(r.mean),round(r.sd)])));
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(qr),'Quartile profiles');
  const cr=[['Band','Band N','Skill X','Skill Y','Pearson r','Paired N']];bandCorrSets(b).forEach(([,name,rs])=>metrics.forEach(([k,x])=>metrics.forEach(([l,y])=>{const p=paired(rs,k,l);cr.push([name,rs.length,x,y,round(p.r),p.n])})));
