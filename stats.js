@@ -74,6 +74,7 @@ function renderAnalysis(){
  if(!data?.hasResults)return;
  const deliveries=[...new Set(data.allResults.map(r=>s(r.delivery)).filter(Boolean))].sort();options($('statDelivery'),deliveries.map(x=>[x,x]),true);
  const a=analysisSelection(),label=metrics.find(([k])=>k===a.metric)[1];
+ cmRenderCoverage(a);
  const fmt=x=>x===null?'—':Number(x.toFixed(2)).toString();
  $('statSummary').textContent=tr('有効得点','Valid scores')+': '+a.summary.total.n+' / '+a.summary.total.total+'　'+tr('平均','Mean')+': '+fmt(a.summary.total.mean)+'　'+tr('中央値','Median')+': '+fmt(a.summary.total.median)+'　'+tr('標準偏差','SD')+': '+fmt(a.summary.total.sd);
  $('statBox').replaceChildren(drawBoxplot(a.summary,label));$('statHist').replaceChildren(drawHistogram(a.summary.total.values,label,Number($('statBin').value)));
