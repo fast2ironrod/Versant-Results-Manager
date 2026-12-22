@@ -187,7 +187,7 @@ function renderResultSummary(){
    r.append(el('span','compact-list-label',label),num);list.append(r);
    if(g.kind==='students'&&studentSpare?.[k]){
     const s=studentSpare[k],sub=el('div','student-spare-sub');
-    for(const [key,label] of [['used',tr('予備TIN使用あり','Spare TIN used')],['noActivity',tr('予備TIN使用なし','No spare TIN activity')],...(s.review?[['review',tr('予備TIN要確認','Spare TIN review')]]:[])]){
+    for(const [key,label] of [['used',tr('予備TIN使用者','Spare TIN users')],['noActivity',tr('初回TIN使用者','Initial TIN users')],...(s.review?[['review',tr('予備TIN要確認','Spare TIN review')]]:[])]){
      const cell=el('div','student-spare-cell '+key+(s[key]===0?' zero':''));
      cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell);
     }
@@ -200,7 +200,7 @@ function renderResultSummary(){
   if(g.kind==='students'&&studentSpare){
    const s=studentSpare.total,t=el('div','student-spare-total');
    t.append(el('span','',tr('予備TIN使用者（学生数）','Spare TIN users (students)')),el('strong','',fmt(s.used)),el('small','',tr('人','')));
-   box.append(t,el('small','compact-reference',tr('各行の小さい数字は予備TINの使用状況です。使用なし＝読み込んだ結果で使用形跡が確認できない学生。使用者不明のTINは本人に割り当てず、重複等は要確認に分類します。','Small numbers show student-level spare use. No activity means none confirmed in loaded results. Unidentified TINs are not assigned to students; ambiguous records are reviewed.')));
+   box.append(t,el('small','compact-reference',tr('各行の小さい数字は予備TINの使用状況です。初回TIN使用者は予備TINの使用形跡が確認できない学生（未受験者も含む）を指します。使用者不明のTINは本人に割り当てず、重複等は要確認に分類します。','Small numbers show student-level spare use. Initial TIN users means students without confirmed spare TIN activity, including unmatched students. Unidentified TINs are not assigned to students; ambiguous records are reviewed.')));
   }
   if(g.kind==='spare')box.append(el('small','compact-reference',tr('①・②に含まれる予備TIN行の再集計。学生数には足しません。','A breakdown of spare rows already counted in ① and ②; do not add again.')));
   grid.append(box);
