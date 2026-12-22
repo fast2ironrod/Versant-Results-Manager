@@ -27,21 +27,28 @@ function mergeRoster(base,extra,issues){
  return out;
 }
 function calculate(roster,results,issues,hasResults){
- const rm=new Map(),tm=new Map(),sm=new Map();
+ const rm=new Map(),tm=new Map(),sm=new Map(),unknown=[];
  const flag=(ja,en,r,d)=>issues.push({type:tr(ja,en),...r,detail:d});
  results.forEach(r=>{if(r.tin)add(rm,r.tin,r);else flag('結果TINなし','Missing result TIN',r,'')});
  roster.forEach(r=>{if(r.tin)add(tm,r.tin,r);else flag('名簿TINなし','Missing roster TIN',r,'')});
- for(const [k,rs] of rm)if(!tm.has(k))rs.forEach(r=>flag('名簿にない結果TIN','Result TIN not in roster',r,r.status+' / '+s(r.overall)));
+ const used=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress)$/i.test(key(r.status));
+ for(const [k,rs] of rm)if(!tm.has(k))rs.forEach(r=>{
+  flag('名簿にない結果TIN','Result TIN not in roster',r,r.status+' / '+s(r.overall));
+  if(used(r))unknown.push({...r,overall:score(r.overall),flags:tr('名簿未収録・使用者未確認','TIN absent from roster; user unconfirmed')});
+ });
  const rows=roster.map(r=>{
   const matches=rm.get(r.tin)||[],hit=matches.length===1?matches[0]:null;
   const duplicate=!!r.tin&&(tm.get(r.tin).length>1||matches.length>1);
   const status=!hasResults?'':hit?hit.status:matches.length>1?tr('結果重複','Duplicate results'):r.tin?tr('未照合','Unmatched'):tr('TINなし','No TIN');
-  const overall=hit?score(hit.overall):null, evidence=matches.some(x=>completed(x.status)||score(x.overall)!==null||s(x.date)!=='');
+  const overall=hit?score(hit.overall):null, evidence=matches.some(used);
   const flags=[], mark=(ja,en,d)=>{flags.push(tr(ja,en));flag(ja,en,r,d)};
   if(duplicate)mark('TIN重複','Duplicate TIN',tr('名簿','Roster')+' '+tm.get(r.tin).length+' / '+tr('結果','Results')+' '+matches.length);
   if(!r.id&&r.name)mark('学生証番号なし','Missing student ID','');
   if(r.id&&!r.name)mark('氏名なし','Missing name','');
-  if(!r.id&&!r.name&&evidence)mark('予備TIN記入漏れ','Used spare TIN without student',tr('受験の形跡あり','Evidence of a test'));
+  if(!r.id&&evidence){
+   mark('TIN使用者未確認','TIN user unconfirmed',tr('名簿未提出・学生情報未入力等の可能性。担当教員に確認','Roster may not have been returned or student details may be missing. Confirm with instructor.'));
+   for(const result of matches.filter(used))unknown.push({...r,status:result.status,date:result.date,overall:score(result.overall),flags:tr('使用者未確認（名簿未提出等）','User unconfirmed (roster pending or details missing)'),source:[r.source,result.source].filter(Boolean).join(' | ')});
+  }
   if(!r.id&&!r.name&&!flags.length)flags.push(hasResults?tr('未使用予備（受験形跡なし）','Spare (no test evidence)'):tr('未割当予備','Unassigned spare'));
   if(hasResults&&r.id&&r.tin&&!matches.length)mark('名簿TIN未照合','Unmatched roster TIN','');
   if(hit&&completed(status)&&overall===null)mark('完了・得点なし','Completed without score','');
@@ -62,5 +69,5 @@ function calculate(roster,results,issues,hasResults){
   const scores=attempts.map(x=>x.overall).filter(x=>x!==null);
   students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,status:!hasResults?'':attempts.length?[...new Set(attempts.map(x=>x.status))].join(' / '):rs.some(x=>x.uncertain)?tr('要確認','Review'):rs.map(x=>x.status).filter(Boolean).join(' / ')||tr('未完了','Incomplete'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
  }
- return {rows,students,issues,roster,hasResults};
+ return {rows,students,issues,roster,hasResults,unknown};
 }
