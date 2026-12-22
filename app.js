@@ -141,12 +141,14 @@ const cleanFile=x=>s(x).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)||'cla
 function classFilenames(groups,roster){
  const used=new Set(['review_all.xlsx','versant_all.xlsx','merged_roster.xlsx']),out=new Map();
  const clean=x=>s(x).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,80)||'Unknown';
- const teachers=g=>[...new Set(roster.filter(r=>group(r)===g).map(r=>s(r.teacher)).filter(Boolean))].sort();
- const counts=new Map();for(const [g] of groups){const names=teachers(g),base=clean(names.length?names.join('_'):tr('担当教員未設定','Unknown instructor'));counts.set(base.toLowerCase(),(counts.get(base.toLowerCase())||0)+1)}
- for(const [g,label] of groups){
-  const names=teachers(g),base=clean(names.length?names.join('_'):tr('担当教員未設定','Unknown instructor'));
-  const stem=counts.get(base.toLowerCase())>1?base+'_'+clean(label):base;
-  let filename=stem+'_versant.xlsx',i=2;while(used.has(filename.toLowerCase()))filename=stem+'_'+i+++'_versant.xlsx';
+ for(const [g] of groups){
+  const rows=roster.filter(r=>group(r)===g);
+  const names=[...new Set(rows.map(r=>s(r.teacher)).filter(Boolean))].sort();
+  const teacher=clean(names.length?names.join('_'):tr('担当教員未設定','Unknown instructor'));
+  const cls=clean(s(rows[0]?.cls)||tr('クラス未設定','Unknown class'));
+  const stem=teacher+'_'+cls;
+  let filename=stem+'_versant.xlsx',i=2;
+  while(used.has(filename.toLowerCase()))filename=stem+'_'+i+++'_versant.xlsx';
   used.add(filename.toLowerCase());out.set(g,filename);
  }return out;
 }
