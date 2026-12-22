@@ -79,14 +79,14 @@ function renderAnalysis(){
  $('statBox').replaceChildren(drawBoxplot(a.summary,label));$('statHist').replaceChildren(drawHistogram(a.summary.total.values,label,Number($('statBin').value)));
  const table=$('statTable');table.replaceChildren();const [header,...rows]=statRows(a.summary);const head=table.createTHead().insertRow();header.forEach(v=>{const th=document.createElement('th');th.textContent=v;head.append(th)});const body=table.createTBody();rows.forEach(row=>{const r=body.insertRow();row.forEach(v=>{r.insertCell().textContent=v})});
  const cefr=new Map();a.records.forEach(r=>{const v=s(r.cefr)||tr('欠損','Missing');cefr.set(v,(cefr.get(v)||0)+1)});$('statCEFR').textContent=[...cefr].sort((x,y)=>x[0].localeCompare(y[0])).map(([k,n])=>k+': '+n+' ('+(100*n/a.records.length).toFixed(1)+'%)').join('　')||'—';
- if($('analysisSection').value!=='distribution')renderProfiles(a);
+ if($('analysisSection').value!=='distribution')renderProfiles(a);else {const scale=profileScale(a.records);$('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。元データの尺度を確認してください。','There are '+scale.out+' scores outside 10–90; verify source scales.'):tr('得点軸は原則10〜90。Fluency・Pronunciationの尺度は要確認。','Score axes normally 10–90; verify Fluency and Pronunciation scales.');}
 }
 function exportAnalysis(){
  const a=analysisSelection(),wb=XLSX.utils.book_new(),label=metrics.find(([k])=>k===a.metric)[1];
  const meta=[[tr('項目','Metric'),label],[tr('集計対象','Unit'),$('statMode').selectedOptions[0].textContent],[tr('比較単位','Grouping'),$('statGroup').selectedOptions[0].textContent],[tr('クラス','Class'),$('filter').selectedOptions[0]?.textContent||''],[tr('担当教員','Teacher'),$('teacher').selectedOptions[0]?.textContent||''],['Delivery',$('statDelivery').selectedOptions[0]?.textContent||''],['Quartiles','Linear interpolation (inclusive)'],['SD','Sample (n-1)'],['Whiskers','1.5 × IQR']];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(meta),'Settings');
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(statRows(a.summary)),'Statistics');
- const rows=[['Course','Class','Delivery','TIN','Overall CEFR',label],...a.records.map(r=>[r.course||'',r.cls||'',r.delivery||'',r.tin||'',r.cefr||'',score(r[a.metric])??''])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
+ const rows=[['Course','Class','Delivery','TIN','Overall CEFR',...metrics.map(([,label])=>label)],...a.records.map(r=>[r.course||'',r.cls||'',r.delivery||'',r.tin||'',r.cefr||'',...metrics.map(([k])=>score(r[k])??'')])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
  appendProfileExport(wb,a);
  XLSX.writeFile(wb,'Versant_Statistics.xlsx');
 }
