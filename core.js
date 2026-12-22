@@ -1,0 +1,66 @@
+/* Versant Results Manager - local processing */
+const s=v=>String(v??'').trim(), key=v=>s(v).normalize('NFKC'), h=v=>key(v).toLowerCase().replace(/[\s_()（）]/g,'');
+const completed=v=>/^(completed|complete|完了)$/i.test(s(v)), score=v=>s(v)!==''&&Number.isFinite(Number(v))?Number(v):null;
+const add=(m,k,v)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(v)};
+const group=r=>JSON.stringify([r.course||'',r.cls||'']), groupName=r=>[r.course,r.cls].filter(Boolean).join(' / ')||tr('未設定','Unassigned');
+const dateVal=v=>{if(typeof v==='number')return (v-25569)*86400000;const n=Date.parse(s(v));return Number.isFinite(n)?n:null};
+const fields=['no','tin','course','cls','teacher','id','name','note'];
+function mergeRoster(base,extra,issues){
+ const out=base.map(x=>({...x})), map=new Map();
+ out.forEach(r=>{if(r.tin)add(map,r.tin,r)});
+ const flag=(ja,en,r,d)=>issues.push({type:tr(ja,en),...r,detail:d});
+ for(const r of extra){
+  if(!r.tin){flag('回収名簿TINなし','Returned roster: missing TIN',r,tr('照合不可','Cannot match'));continue}
+  const matches=map.get(r.tin)||[];
+  if(matches.length>1){flag('統合先TIN重複','Duplicate master TIN',r,tr('元名簿に複数行','Multiple master rows'));continue}
+  if(!matches.length){
+   const copy={...r};out.push(copy);add(map,r.tin,copy);
+   if(base.length)flag('元名簿にないTIN','TIN not in master roster',r,tr('新規行として追加。確認してください','Added as new row; verify'));
+   continue;
+  }
+  const x=matches[0], conflicts=['id','name','course','cls','teacher'].filter(f=>x[f]&&r[f]&&key(x[f])!==key(r[f])&&!(f==='cls'&&(x.inferred||r.inferred)));
+  if(conflicts.length){flag('回収名簿の記入競合','Conflicting returned roster',r,conflicts.map(f=>f+': '+x[f]+' / '+r[f]).join('; ')+tr('。既存値を維持','; existing values retained'));continue}
+  for(const f of fields){if(!x[f]&&r[f])x[f]=r[f]}
+  if(x.inferred&&!r.inferred&&r.cls){x.cls=r.cls;x.inferred=false}
+  x.source=[x.source,r.source].filter(Boolean).join(' | ');
+ }
+ return out;
+}
+function calculate(roster,results,issues,hasResults){
+ const rm=new Map(),tm=new Map(),sm=new Map();
+ const flag=(ja,en,r,d)=>issues.push({type:tr(ja,en),...r,detail:d});
+ results.forEach(r=>{if(r.tin)add(rm,r.tin,r);else flag('結果TINなし','Missing result TIN',r,'')});
+ roster.forEach(r=>{if(r.tin)add(tm,r.tin,r);else flag('名簿TINなし','Missing roster TIN',r,'')});
+ for(const [k,rs] of rm)if(!tm.has(k))rs.forEach(r=>flag('名簿にない結果TIN','Result TIN not in roster',r,r.status+' / '+s(r.overall)));
+ const rows=roster.map(r=>{
+  const matches=rm.get(r.tin)||[],hit=matches.length===1?matches[0]:null;
+  const duplicate=!!r.tin&&(tm.get(r.tin).length>1||matches.length>1);
+  const status=!hasResults?'':hit?hit.status:matches.length>1?tr('結果重複','Duplicate results'):r.tin?tr('未照合','Unmatched'):tr('TINなし','No TIN');
+  const overall=hit?score(hit.overall):null, evidence=matches.some(x=>completed(x.status)||score(x.overall)!==null||s(x.date)!=='');
+  const flags=[], mark=(ja,en,d)=>{flags.push(tr(ja,en));flag(ja,en,r,d)};
+  if(duplicate)mark('TIN重複','Duplicate TIN',tr('名簿','Roster')+' '+tm.get(r.tin).length+' / '+tr('結果','Results')+' '+matches.length);
+  if(!r.id&&r.name)mark('学生証番号なし','Missing student ID','');
+  if(r.id&&!r.name)mark('氏名なし','Missing name','');
+  if(!r.id&&!r.name&&evidence)mark('予備TIN記入漏れ','Used spare TIN without student',tr('受験の形跡あり','Evidence of a test'));
+  if(!r.id&&!r.name&&!flags.length)flags.push(hasResults?tr('未使用予備（受験形跡なし）','Spare (no test evidence)'):tr('未割当予備','Unassigned spare'));
+  if(hasResults&&r.id&&r.tin&&!matches.length)mark('名簿TIN未照合','Unmatched roster TIN','');
+  if(hit&&completed(status)&&overall===null)mark('完了・得点なし','Completed without score','');
+  if(hit&&!completed(status)&&evidence)mark('Status要確認','Check status','');
+  const item={...r,status,overall:duplicate?null:overall,date:hit?.date??'',flags:flags.join(' / '),done:!!hit&&!duplicate&&completed(status),uncertain:duplicate||(!hit&&!!r.id)||(!completed(status)&&evidence)};
+  if(r.id)add(sm,JSON.stringify([group(r),r.id]),item);
+  return item;
+ });
+ const students=[];
+ for(const rs of sm.values()){
+  const first=rs[0],names=[...new Set(rs.map(x=>x.name).filter(Boolean))],teachers=[...new Set(rs.map(x=>x.teacher).filter(Boolean))];
+  const attempts=rs.filter(x=>x.done).sort((a,b)=>(dateVal(a.date)??Infinity)-(dateVal(b.date)??Infinity));
+  const orderKnown=attempts.length<2||(!attempts.some(x=>dateVal(x.date)===null)&&!attempts.some((x,i)=>i&&dateVal(x.date)===dateVal(attempts[i-1].date)));
+  const flags=[...new Set(rs.flatMap(x=>x.flags.split(' / ').filter(Boolean)))];
+  if(names.length>1){flags.push(tr('氏名不一致','Conflicting names'));flag('氏名不一致','Conflicting names',first,names.join(' / '))}
+  if(teachers.length>1){flags.push(tr('担当教員不一致','Conflicting teachers'));flag('担当教員不一致','Conflicting teachers',first,teachers.join(' / '))}
+  if(!orderKnown){flags.push(tr('受験順要確認','Check attempt order'));flag('受験順要確認','Check attempt order',first,tr('完了日時が不明または同一','Missing or identical completion dates'))}
+  const scores=attempts.map(x=>x.overall).filter(x=>x!==null);
+  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,status:!hasResults?'':attempts.length?'Completed':rs.some(x=>x.uncertain)?tr('要確認','Review'):rs.map(x=>x.status).filter(Boolean).join(' / ')||tr('未完了','Incomplete'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
+ }
+ return {rows,students,issues,roster,hasResults};
+}
