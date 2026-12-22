@@ -192,3 +192,21 @@ function compactCountBreakdown(x){
  const sum=ls=>ls.reduce((n,[,v])=>n+v,0),spareTotal=x.total.total-x.total.regular;
  return {students,excluded,spare,spareTotal,studentsOK:sum(students)===x.included.total,excludedOK:sum(excluded)===x.excluded.total,spareOK:sum(spare)===spareTotal};
 }
+
+// Student-level spare usage, independent of representative roster rows and number of attempts.
+// A confirmed spare activity takes precedence; otherwise unresolved spare records are kept separate.
+function studentSpareBreakdown(roster,students,results){
+ const tm=new Map(),rm=new Map(),sp=new Map(),sk=r=>JSON.stringify([group(r),r.id]);
+ for(const r of roster)if(r.tin)add(tm,r.tin,r);
+ for(const r of results)if(r.tin)add(rm,r.tin,r);
+ for(const r of roster)if(r.id&&isSpareTIN(r))add(sp,sk(r),r);
+ const empty=()=>({used:0,noActivity:0,review:0,total:0});
+ const out={completed:empty(),incomplete:empty(),notTaken:empty(),total:empty()};
+ for(const st of students){
+  const categories=(sp.get(sk(st))||[]).map(r=>spareTINCategory(r,(tm.get(r.tin)||[]).length,rm.get(r.tin)||[]));
+  const usage=categories.includes('known')?'used':categories.includes('review')?'review':'noActivity';
+  const state=st.count>0?'completed':st.hasMatchedResult?'incomplete':'notTaken';
+  for(const target of [out[state],out.total]){target[usage]++;target.total++}
+ }
+ return out;
+}
