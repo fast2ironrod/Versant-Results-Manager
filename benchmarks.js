@@ -27,13 +27,11 @@ function bandData(selected,reference,p,percentile){
 }
 function benchmarkContext(a){
  const delivery=$('statDelivery').value,reference=analysisRecords(data,a.mode).filter(r=>!delivery||s(r.delivery)===delivery);
- const groups=[...new Map(a.records.filter(r=>s(r.cls)).map(r=>[group(r),groupName(r)])).entries()].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true}));
- options($('benchClass'),groups,true);
- const g=$('benchClass').value,selected=g?a.records.filter(r=>group(r)===g):a.records;
+ const detail=analysisDetail(a),selected=detail.rs;
  const valid=(id,def)=>{const v=Number($(id).value);return $(id).value!==''&&Number.isFinite(v)&&v>=1&&v<=100?v:def};
  const p=valid('benchPercent',10),pct=valid('benchQuantile',90);
  const b=bandData(selected,reference,p,pct);
- return {...b,name:g?groups.find(x=>x[0]===g)?.[1]:tr('選択対象全体','Selected total'),unit:a.mode};
+ return {...b,name:detail.name,unit:a.mode,selected};
 }
 function benchmarkRadarData(b,a){
  const series=[{name:tr('対象平均','Selected mean'),rs:b.rs},{name:tr('学部平均','Faculty mean'),rs:b.ref},{name:tr('対象上位','Selected top')+' '+b.p+'%',rs:b.ct.rows},{name:tr('学部上位','Faculty top')+' '+b.p+'%',rs:b.ft.rows}];
