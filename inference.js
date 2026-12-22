@@ -40,37 +40,37 @@ function iOutlierRule(records,k,mode){
  const keep=v=>!applied||v>=low&&v<=high;
  return {k,n:d.n,q1:d.q1,q3:d.q3,low,high,applied,removed:values.filter(v=>!keep(v)).length,keep};
 }
-function iClassResults(records,method,outlierMode='none'){
+function iClassResults(records,method,outlierMode='none',grouping='class'){
  const eligible=records.filter(r=>s(r.id)&&s(r.cls)),counts=new Map();
  eligible.forEach(r=>counts.set(s(r.id).normalize('NFKC'),(counts.get(s(r.id).normalize('NFKC'))||0)+1));
  const clean=eligible.filter(r=>counts.get(s(r.id).normalize('NFKC'))===1),excluded=records.length-clean.length;
- const groups=new Map();clean.forEach(r=>add(groups,group(r),r));
+ const groups=analysisBuckets(clean,grouping);
  const rules=metrics.map(([k])=>iOutlierRule(clean,k,outlierMode));
- const results=[...groups].sort((a,b)=>groupName(a[1][0]).localeCompare(groupName(b[1][0]),undefined,{numeric:true})).map(([id,rs])=>({id,name:groupName(rs[0]),tests:metrics.map(([k,label])=>{
- const rule=rules.find(r=>r.k===k),ownValues=rs.map(r=>score(r[k])).filter(v=>v!==null),otherValues=clean.filter(r=>group(r)!==id).map(r=>score(r[k])).filter(v=>v!==null);
+ const results=groups.map(({id,name,rs})=>({id,name,tests:metrics.map(([k,label])=>{
+ const rule=rules.find(r=>r.k===k),ownValues=rs.map(r=>score(r[k])).filter(v=>v!==null),otherValues=clean.filter(r=>analysisGroupId(r,grouping)!==id).map(r=>score(r[k])).filter(v=>v!==null);
  const own=describe(ownValues.filter(rule.keep)),other=describe(otherValues.filter(rule.keep));
  return {k,label,originalN:ownValues.length,originalM:otherValues.length,removedN:ownValues.length-own.n,removedM:otherValues.length-other.n,...iWelch(own,other)};
- })}));const family=iAdjust(results.flatMap(g=>g.tests),method);return {results,family,excluded,n:clean.length,rules,outlierMode};
+ })}));const family=iAdjust(results.flatMap(g=>g.tests),method);return {results,family,excluded,n:clean.length,rules,outlierMode,clean,grouping};
 }
 function iContext(a){
- const method=$('inferCorrection').value,outlierMode=$('inferOutliers').value,mode=a.mode,valid=['latest','first','best'].includes(mode);
+ const method=$('inferCorrection').value,outlierMode=$('inferOutliers').value,mode=a.mode,valid=['latest','first','best'].includes(mode)&&a.grouping!=='all';
  if(!valid)return {valid:false,method,mode,results:[],family:0,excluded:0,n:0,shown:[],rules:[],outlierMode};
- const delivery=$('statDelivery').value,records=analysisRecords(data,mode).filter(r=>!delivery||s(r.delivery)===delivery),ctx=iClassResults(records,method,outlierMode),visible=new Set(a.records.map(group));
+ const delivery=$('statDelivery').value,records=analysisRecords(data,mode).filter(r=>!delivery||s(r.delivery)===delivery),ctx=iClassResults(records,method,outlierMode,a.grouping),visible=new Set(a.records.map(r=>analysisGroupId(r,a.grouping)));
  return {...ctx,valid,method,mode,shown:ctx.results.filter(g=>visible.has(g.id))};
 }
 function iP(v){return v===null?'—':v<.0001?v.toExponential(2):v.toFixed(4)}
 function iStars(v){return v===null?'':v<.001?'***':v<.01?'**':v<.05?'*':''}
-function iHeaders(){return [tr('クラス','Class'),'Skill','N (class)','N (rest)',tr('除外前N（クラス）','Before N (class)'),tr('除外前N（その他）','Before N (rest)'),tr('外れ値除外（クラス）','Outliers removed (class)'),tr('外れ値除外（その他）','Outliers removed (rest)'),tr('クラス平均','Class mean'),tr('その他平均','Rest mean'),tr('平均差','Mean difference'),'95% CI lower','95% CI upper','Hedges’ g','t','df','p',tr('補正p','Adjusted p')]}
+function iHeaders(){return [tr('グループ','Group'),'Skill','N (group)','N (rest)',tr('除外前N（グループ）','Before N (group)'),tr('除外前N（その他）','Before N (rest)'),tr('外れ値除外（グループ）','Outliers removed (group)'),tr('外れ値除外（その他）','Outliers removed (rest)'),tr('グループ平均','Group mean'),tr('その他平均','Rest mean'),tr('平均差','Mean difference'),'95% CI lower','95% CI upper','Hedges’ g','t','df','p',tr('補正p','Adjusted p')]}
 function iDetail(g,r,fmt,pfmt){return [g.name,r.label,r.n,r.m,r.originalN,r.originalM,r.removedN,r.removedM,fmt(r.mean),fmt(r.rest),fmt(r.d),fmt(r.lo),fmt(r.hi),fmt(r.g),fmt(r.t),fmt(r.df),pfmt(r.p),pfmt(r.adj)]}
 function renderInference(a){
- const c=iContext(a);$('inferWarning').textContent=c.valid?tr('検定数（補正対象）','Tests in correction family')+': '+c.family+' / '+tr('有効な学生','Eligible students')+': '+c.n+' / '+tr('学生・クラス不明または複数記録のため除外','Excluded unidentified, unassigned or repeated records')+': '+c.excluded:tr('独立した学生単位で検定するため、集計対象を最新・初回・最高Overallのいずれかにしてください。','Select latest, first or best Overall per student; all-attempt modes are not supported.');
+ const c=iContext(a);$('inferWarning').textContent=c.valid?tr('検定数（補正対象）','Tests in correction family')+': '+c.family+' / '+tr('有効な学生','Eligible students')+': '+c.n+' / '+tr('学生・クラス不明または複数記録のため除外','Excluded unidentified, unassigned or repeated records')+': '+c.excluded:tr('比較単位を全体以外にし、集計対象を最新・初回・最高Overallのいずれかにしてください。','Choose a grouping other than Overall and latest, first or best Overall per student.');
  $('inferOutlierSummary').textContent=c.valid?tr('外れ値の除外数（技能別・学部全体）','Outliers removed (faculty, by metric)')+': '+c.rules.map(r=>metrics.find(([k])=>k===r.k)[1]+' '+r.removed+(c.outlierMode!=='none'&&!r.applied?' ('+tr('判定なし','not screened')+')':'')).join(' / '):'';
  const gs=c.shown,mode=$('inferDisplay').value,field=mode==='effect'?'g':'d',contrast=$('inferContrast').value;
  $('inferLegend').textContent=mode==='effect'?tr('色：赤 −1.5以下 / 白 0 / 青緑 +1.5以上（Hedges’ g）','Color: red ≤−1.5 / white 0 / teal ≥+1.5 (Hedges’ g)'):tr('色：赤 −15点以下 / 白 0 / 青緑 +15点以上','Color: red ≤−15 / white 0 / teal ≥+15 points');
- pTable('inferHeat',[tr('クラス','Class'),...metrics.map(x=>x[1])],gs.map(g=>[g.name,...g.tests.map(r=>r[field]===null?'—':(r[field]>0?'+':'')+pFmt(r[field])+iStars(r.adj))]),(td,i,j)=>{if(j){const r=gs[i].tests[j-1],v=r[field];pHeatColor(td,v===null?null:v*(mode==='effect'?10:1),'diff',contrast);td.title=r.label+' / N='+r.n+' / '+r.m+' / '+tr('外れ値除外','Outliers removed')+'='+r.removedN+' / '+r.removedM+' / p='+iP(r.p)+' / adjusted p='+iP(r.adj)+' / g='+pFmt(r.g)+' / 95% CI ['+pFmt(r.lo)+', '+pFmt(r.hi)+']';td.setAttribute('aria-label',td.title);td.style.fontWeight='600'}});
+ pTable('inferHeat',[tr('グループ','Group'),...metrics.map(x=>x[1])],gs.map(g=>[g.name,...g.tests.map(r=>r[field]===null?'—':(r[field]>0?'+':'')+pFmt(r[field])+iStars(r.adj))]),(td,i,j)=>{if(j){const r=gs[i].tests[j-1],v=r[field];pHeatColor(td,v===null?null:v*(mode==='effect'?10:1),'diff',contrast);td.title=r.label+' / N='+r.n+' / '+r.m+' / '+tr('外れ値除外','Outliers removed')+'='+r.removedN+' / '+r.removedM+' / p='+iP(r.p)+' / adjusted p='+iP(r.adj)+' / g='+pFmt(r.g)+' / 95% CI ['+pFmt(r.lo)+', '+pFmt(r.hi)+']';td.setAttribute('aria-label',td.title);td.style.fontWeight='600'}});
  const chosen=$('inferMetric').value;pTable('inferTable',iHeaders(),gs.flatMap(g=>g.tests.filter(r=>!chosen||r.k===chosen).map(r=>iDetail(g,r,pFmt,iP))));
 }
 function appendInferenceExport(wb,a){
- const c=iContext(a),rows=[['Comparison','Each class vs all other eligible classes'],['Unit',c.mode],['Correction',c.method],['Outlier mode',c.outlierMode],['Outlier rule','One common faculty-wide fence per metric; inclusive boundaries; skip if N<4 or IQR=0; noniterative'],['Family tests',c.family],['Eligible students',c.n],['Excluded records',c.excluded],['95% CI','Unadjusted Welch mean difference'],['Hedges g','Pooled SD, approximate small-sample correction'],['Display','Class/instructor filters select displayed classes only; reference and correction family ignore these filters'],['Status',c.valid?'OK':'Unsupported all-attempt mode'],[],['Metric','Valid N before screening','Q1','Q3','Lower fence','Upper fence','Removed N','Screened'],...c.rules.map(r=>[metrics.find(([k])=>k===r.k)[1],r.n,pRound(r.q1),pRound(r.q3),pRound(r.low),pRound(r.high),r.removed,r.applied?'Yes':'No']),[],iHeaders(),...c.shown.flatMap(g=>g.tests.map(r=>iDetail(g,r,pRound,v=>v===null?'':v)))];
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Class vs rest');
+ const c=iContext(a),rows=[['Comparison','Each '+a.grouping+' group vs all other eligible groups'],['Unit',c.mode],['Correction',c.method],['Outlier mode',c.outlierMode],['Outlier rule','One common faculty-wide fence per metric; inclusive boundaries; skip if N<4 or IQR=0; noniterative'],['Family tests',c.family],['Eligible students',c.n],['Excluded records',c.excluded],['95% CI','Unadjusted Welch mean difference'],['Hedges g','Pooled SD, approximate small-sample correction'],['Display','Filters select displayed groups only; reference and correction family ignore these filters'],['Status',c.valid?'OK':'Unsupported grouping or all-attempt mode'],[],['Metric','Valid N before screening','Q1','Q3','Lower fence','Upper fence','Removed N','Screened'],...c.rules.map(r=>[metrics.find(([k])=>k===r.k)[1],r.n,pRound(r.q1),pRound(r.q3),pRound(r.low),pRound(r.high),r.removed,r.applied?'Yes':'No']),[],iHeaders(),...c.shown.flatMap(g=>g.tests.map(r=>iDetail(g,r,pRound,v=>v===null?'':v)))];
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Group vs rest');
 }
