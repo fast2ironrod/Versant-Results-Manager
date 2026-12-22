@@ -72,7 +72,7 @@ function setup(){
  const items=[...groups].sort((a,b)=>a[1].localeCompare(b[1],'ja'));
  options($('filter'),items,true);options($('classOut'),items,false);
  options($('teacher'),[...new Set(data.roster.map(r=>r.teacher).filter(Boolean))].sort().map(x=>[x,x]),true);
- $('out').hidden=false;renderExportColumns();render();
+ $('out').hidden=false;cmRender();cmFilters();renderExportColumns();render();
 }
 const columnChoices=new Map(),exportChoices=new Map();
 function defaultColumns(t,headers){return headers.map((_,i)=>i).filter(i=>t!=='students'||i<8||i===headers.length-1)}
@@ -185,7 +185,7 @@ async function download(){
 function localize(){
  document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
  $('search').placeholder=tr('氏名・学生証番号・TINなど','Name, student ID, TIN...');
- $('lang').value=lang;$('gradeMessage').textContent='';updateMode();if(raw){rerun();setup()} 
+ $('lang').value=lang;$('gradeMessage').textContent='';updateMode();if(raw){rerun();setup()}else cmRender(); 
 }
 function taskMode(){return document.querySelector('[name=taskMode]:checked').value}
 function updateMode(){
@@ -208,7 +208,7 @@ $('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true
  if(!base.length&&!extra.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
  raw={base,extra,results,hasResults:!merge};columnChoices.clear();exportChoices.clear();rerun();tab=raw.hasResults?'students':'roster';$('mode').value=merge?'roster':'all';$('mode').onchange();setup();$('msg').textContent=tr('処理完了','Complete');
  }catch(e){$('msg').textContent=e.message;raw=null;data=null}finally{b.disabled=false}};
-$('reset').onclick=()=>{for(const id of ['roster','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false};
+$('reset').onclick=()=>{for(const id of ['roster','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false;cmRender()};
 document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
 for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
 $('exportType').onchange=renderExportColumns;
@@ -232,7 +232,7 @@ function updateAnalysisSection(){
  $('statMetricWrap').hidden=v!=='distribution';$('radarOutlierWrap').hidden=!['comparison','benchmark'].includes(v);renderAnalysis();
 }
 $('analysisSection').onchange=updateAnalysisSection;
-for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin','heatMode','heatContrast','heatNumbers','heatWeak','profileDrill','scatterX','scatterY','profileTarget','benchClass','benchPercent','benchQuantile','benchCorrGroup','benchCorrX','benchCorrY','inferCorrection','inferDisplay','inferMetric','inferContrast','inferOutliers','radarOutliers','facultyGoal','facultyClass','facultyClassMetric'])$(id).onchange=renderAnalysis;
+for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin','heatMode','heatContrast','heatNumbers','heatWeak','profileDrill','scatterX','scatterY','profileTarget','benchClass','benchPercent','benchQuantile','benchCorrGroup','benchCorrX','benchCorrY','inferCorrection','inferDisplay','inferMetric','inferContrast','inferOutliers','radarOutliers','facultyGoal','facultyClass','facultyClassMetric','facultyGrouping','statLevel','statMajor'])$(id).onchange=renderAnalysis;
 for(const [id,chart] of [['profileBarsExport','profileBars'],['profileZExport','profileZ'],['profileRadarExport','profileRadar'],['profileBoxesExport','profileBoxes'],['profileScatterExport','profileScatter'],['profileTargetExport','profileTargetPlot'],['benchRadarExport','benchRadar'],['benchGapExport','benchGap'],['benchQuartileExport','benchQuartile'],['facultyDistributionExport','facultyDistribution'],['facultyAttainmentExport','facultyAttainment'],['facultyGapExport','facultyGap'],['facultyClassChartExport','facultyClassChart']])$(id).onclick=()=>exportChart(chart);
 $('statExport').onclick=exportAnalysis;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
-localize();
+cmInit();localize();
