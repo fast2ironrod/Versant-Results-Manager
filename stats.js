@@ -79,7 +79,7 @@ function renderAnalysis(){
  $('statBox').replaceChildren(drawBoxplot(a.summary,label));$('statHist').replaceChildren(drawHistogram(a.summary.total.values,label,Number($('statBin').value)));
  const table=$('statTable');table.replaceChildren();const [header,...rows]=statRows(a.summary);const head=table.createTHead().insertRow();header.forEach(v=>{const th=document.createElement('th');th.textContent=v;head.append(th)});const body=table.createTBody();rows.forEach(row=>{const r=body.insertRow();row.forEach(v=>{r.insertCell().textContent=v})});
  const cefr=new Map();a.records.forEach(r=>{const v=s(r.cefr)||tr('欠損','Missing');cefr.set(v,(cefr.get(v)||0)+1)});$('statCEFR').textContent=[...cefr].sort((x,y)=>x[0].localeCompare(y[0])).map(([k,n])=>k+': '+n+' ('+(100*n/a.records.length).toFixed(1)+'%)').join('　')||'—';
- if($('analysisSection').value==='benchmark'){renderBenchmark(a);}else if($('analysisSection').value!=='distribution')renderProfiles(a);else {const scale=profileScale(a.records);$('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。元データの尺度を確認してください。','There are '+scale.out+' scores outside 10–90; verify source scales.'):tr('得点軸は原則10〜90。Fluency・Pronunciationの尺度は要確認。','Score axes normally 10–90; verify Fluency and Pronunciation scales.');}
+ if($('analysisSection').value==='inference'){renderInference(a);$('profileScaleNote').textContent='';}else if($('analysisSection').value==='benchmark'){renderBenchmark(a);}else if($('analysisSection').value!=='distribution')renderProfiles(a);else {const scale=profileScale(a.records);$('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。元データの尺度を確認してください。','There are '+scale.out+' scores outside 10–90; verify source scales.'):tr('得点軸は原則10〜90。Fluency・Pronunciationの尺度は要確認。','Score axes normally 10–90; verify Fluency and Pronunciation scales.');}
 }
 function exportAnalysis(){
  const a=analysisSelection(),wb=XLSX.utils.book_new(),label=metrics.find(([k])=>k===a.metric)[1];
@@ -89,6 +89,7 @@ function exportAnalysis(){
  const rows=[['Course','Class','Delivery','TIN','Overall CEFR',...metrics.map(([,label])=>label)],...a.records.map(r=>[r.course||'',r.cls||'',r.delivery||'',r.tin||'',r.cefr||'',...metrics.map(([k])=>score(r[k])??'')])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
  appendProfileExport(wb,a);
  appendBenchmarkExport(wb,a);
+ appendInferenceExport(wb,a);
  XLSX.writeFile(wb,'Versant_Statistics.xlsx');
 }
 function exportChart(which){const svg=$(which).querySelector('svg');if(svg)saveBlob(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}),'Versant_'+which+'.svg')}
