@@ -85,3 +85,17 @@ function cmInit(){
  $('cmExport').onclick=()=>{try{cmExport()}catch(e){$('cmMessage').textContent=e.message}};
  $('cmImport').onchange=async()=>{await cmImport($('cmImport').files[0]);$('cmImport').value=''};
 }
+
+function cmLevelCoverage(roster,eligible,filtered){
+ const m=new Map(),u=tr('未設定','Unassigned'),ensure=level=>{if(!m.has(level))m.set(level,{level,classes:new Set(),eligible:0,selected:0,valid:0});return m.get(level)};
+ for(const r of roster){if(!s(r.cls))continue;ensure(cmAttr(r,'level')||u).classes.add(group(r))}
+ for(const r of eligible)ensure(cmAttr(r,'level')||u).eligible++;
+ for(const r of filtered){const x=ensure(cmAttr(r,'level')||u);x.selected++;if(score(r.overall)!==null)x.valid++}
+ return [...m.values()].sort((a,b)=>cmCompare(a.level,b.level,'level')).map(x=>({level:x.level,classes:x.classes.size,eligible:x.eligible,selected:x.selected,valid:x.valid}));
+}
+function cmRenderCoverage(a){
+ const eligible=analysisRecords(data,a.mode),rows=cmLevelCoverage(data.roster,eligible,a.records);
+ pTable('cmCoverageTable',[tr('レベル','Level'),tr('名簿クラス数','Roster classes'),tr('集計モード対象件数（絞り込み前）','Attempt-mode records before filters'),tr('絞り込み後件数','Records after filters'),tr('有効Overall件数','Valid Overall scores')],rows.map(r=>[r.level,r.classes,r.eligible,r.selected,r.valid]));
+ const absent=rows.filter(r=>r.classes&&r.selected===0);
+ $('cmCoverageNotice').textContent=absent.length?tr('現在の分析対象に含まれないレベル：','Levels absent from the current analysis: ')+absent.map(r=>r.level+(r.eligible?tr('（絞り込み条件）',' (filters)'):tr('（集計モード対象なし）',' (no eligible attempts)'))).join(' / '):tr('名簿にある各レベルの集計件数を表示しています。','Showing analysis counts for each roster level.');
+}
