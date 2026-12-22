@@ -229,11 +229,11 @@ for(const id of ['gradeMatched','gradeUnmatched'])$(id).oninput=()=>{$('gradeMes
 function updateAnalysisSection(){
  const v=$('analysisSection').value;
  for(const [k,id] of [['distribution','distributionPanel'],['strength','strengthPanel'],['comparison','comparisonPanel'],['relationships','relationshipPanel'],['benchmark','benchmarkPanel'],['inference','inferencePanel'],['faculty','facultyPanel']])$(id).hidden=v!==k;
- $('statMetricWrap').hidden=v!=='distribution';$('radarOutlierWrap').hidden=!['comparison','benchmark'].includes(v);renderAnalysis();
+ $('statMetricWrap').hidden=v!=='distribution';$('statDetailWrap').hidden=['comparison','inference'].includes(v);$('radarOutlierWrap').hidden=!['comparison','benchmark'].includes(v);renderAnalysis();
 }
 $('analysisSection').onchange=updateAnalysisSection;
 $('cmResetAnalysisFilters').onclick=()=>{for(const id of ['filter','teacher','statLevel','statMajor','statDelivery'])$(id).value='';renderAnalysis()};
-for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin','heatMode','heatContrast','heatNumbers','heatWeak','profileDrill','scatterX','scatterY','profileTarget','benchClass','benchPercent','benchQuantile','benchCorrGroup','benchCorrX','benchCorrY','inferCorrection','inferDisplay','inferMetric','inferContrast','inferOutliers','radarOutliers','facultyGoal','facultyClass','facultyClassMetric','facultyGrouping','statLevel','statMajor'])$(id).onchange=renderAnalysis;
+for(const id of ['statMetric','statMode','statGroup','statDetail','statDelivery','statBin','heatMode','heatContrast','heatNumbers','heatWeak','profileDrill','scatterX','scatterY','profileTarget','benchPercent','benchQuantile','benchCorrGroup','benchCorrX','benchCorrY','inferCorrection','inferDisplay','inferMetric','inferContrast','inferOutliers','radarOutliers','facultyGoal','facultyClassMetric','statLevel','statMajor'])$(id).onchange=renderAnalysis;
 for(const [id,chart] of [['profileBarsExport','profileBars'],['profileZExport','profileZ'],['profileRadarExport','profileRadar'],['profileBoxesExport','profileBoxes'],['profileScatterExport','profileScatter'],['profileTargetExport','profileTargetPlot'],['benchRadarExport','benchRadar'],['benchGapExport','benchGap'],['benchQuartileExport','benchQuartile'],['facultyDistributionExport','facultyDistribution'],['facultyAttainmentExport','facultyAttainment'],['facultyGapExport','facultyGap'],['facultyClassChartExport','facultyClassChart']])$(id).onclick=()=>exportChart(chart);
 $('statExport').onclick=exportAnalysis;$('verificationExport').onclick=exportVerification;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
 cmInit();localize();
