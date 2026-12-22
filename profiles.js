@@ -79,7 +79,7 @@ function renderHeatLegend(mode,contrast){
  const item=document.createElement('div'),swatch=document.createElement('div'),label=document.createElement('small');item.className='heat-legend-item';swatch.className='heat-legend-swatch';Object.assign(swatch.style,heatColors(null,mode,contrast));label.textContent=tr('欠損','Missing');item.append(swatch,label);el.append(item);
  $('heatWeakWrap').hidden=mode!=='diff';
 }
-const radarSelected=new Set();let radarInitialized=false;
+const radarSelected=new Set();let radarInitialized=false,radarGroupSignature='';
 const radarStyles=[['#0057B8','none','circle'],['#B83D00','9 5','square'],['#008653','2 5','diamond'],['#7526A2','12 4 3 4','triangle'],['#202020','6 3','cross'],['#B00058','14 6','hexagon']];
 function radarModeLabel(mode){return mode==='iqr15'?tr('外れ値除外（1.5 × IQR）','Exclude outliers (1.5 × IQR)'):mode==='iqr3'?tr('極端な外れ値除外（3 × IQR）','Exclude extreme outliers (3 × IQR)'):tr('全件','Include all')}
 function radarReference(a){const delivery=$('statDelivery').value;return analysisRecords(data,a.mode).filter(r=>!delivery||s(r.delivery)===delivery)}
@@ -145,8 +145,8 @@ function renderProfiles(a){
  pTable('profileHeat',[tr('グループ','Group'),...skills.map(x=>x[1])],groups.map((g,i)=>[g.name,...heat[i].map(pFmt)]),(td,i,j)=>{if(j){const r=groups[i].stats[j-1];const v=heat[i][j-1],formatted=v===null?'—':(mode==='diff'&&v>0?'+':'')+pFmt(v);pHeatColor(td,v,mode,contrast);
  td.title=r.label+': '+formatted+' / n='+r.n+' / '+tr('全体平均','Reference mean')+'='+pFmt(base[j-1].mean);td.setAttribute('aria-label',td.title);td.style.fontVariantNumeric='tabular-nums';td.style.fontWeight='600';
  const weak=mode==='diff'&&highlight&&v!==null&&v<=-8;if(weak)td.style.boxShadow='inset 0 0 0 2px '+(heatColors(v,mode,contrast).color);td.textContent=showValues?((weak?'▼ ':'')+formatted):weak?'▼':v===null?'—':''}else{td.style.cursor='pointer';td.tabIndex=0;td.onclick=()=>{$('profileDrill').value=groups[i].name;renderProfiles(a)};td.onkeydown=e=>{if(e.key==='Enter')td.click()}}});
- const valid=new Set(groups.map(g=>g.name));for(const name of radarSelected)if(!valid.has(name))radarSelected.delete(name);
- if(!radarInitialized){groups.slice(0,3).forEach(g=>radarSelected.add(g.name));radarInitialized=groups.length>0}
+ const signature=JSON.stringify([a.grouping,groups.map(g=>g.name)]);
+ if(!radarInitialized||signature!==radarGroupSignature){radarSelected.clear();groups.slice(0,6).forEach(g=>radarSelected.add(g.name));radarInitialized=groups.length>0;radarGroupSignature=signature}
  const choices=$('radarChoices');choices.replaceChildren();groups.forEach(g=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=radarSelected.has(g.name);c.disabled=!c.checked&&radarSelected.size>=6;c.onchange=()=>{if(c.checked)radarSelected.add(g.name);else radarSelected.delete(g.name);renderProfiles(a)};l.append(c,document.createTextNode(g.name));choices.append(l)});
  const rd=profileRadarData(ctx);$('profileRadar').replaceChildren(drawRadar(rd,tr('技能プロフィール','Skill profile')));radarDetails('profileRadarTable',rd);
  options($('profileDrill'),groups.map(g=>[g.name,g.name]),true);
