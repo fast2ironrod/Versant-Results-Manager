@@ -30,7 +30,7 @@ function analysisGroups(records,metric,grouping){
   add(grouped,name||tr('不明','Unknown'),r);
  }
  const stats=(name,rs)=>{const values=rs.map(r=>score(r[metric])).filter(x=>x!==null);return {name,total:rs.length,missing:rs.length-values.length,values,...describe(values)}};
- return {total:stats(tr('全体','Overall'),records),groups:[...grouped].sort((a,b)=>cmCompare(a[0],b[0],grouping)).map(([name,rs])=>stats(name,rs))};
+ return {total:stats(tr('全体','Overall'),records),groups:[...grouped].sort((a,b)=>cmCompare(a[0],b[0],grouping,a[1][0],b[1][0])).map(([name,rs])=>stats(name,rs))};
 }
 function statRows(result){
  const headings=[tr('グループ','Group'),'N',tr('欠損','Missing'),tr('平均','Mean'),tr('標準偏差（標本）','Sample SD'),tr('最小','Min'),'Q1',tr('中央値','Median'),'Q3',tr('最大','Max'),'IQR',tr('下ひげ','Lower whisker'),tr('上ひげ','Upper whisker'),tr('外れ値数','Outliers')];
