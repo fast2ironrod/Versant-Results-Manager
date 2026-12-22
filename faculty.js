@@ -37,7 +37,8 @@ function facultyGap(c){
 }
 function facultyHeaders(){return ['Metric','N',tr('欠損','Missing'),tr('範囲外','Out of range'),tr('平均','Mean'),tr('中央値','Median'),tr('標本SD','Sample SD'),tr('目標点','Target'),tr('平均−目標','Mean − target'),tr('到達N','Attained N'),tr('未達N','Below N'),tr('到達率 (%)','Attainment (%)')]}
 function facultyRow(r,c,fmt){return [r.label,r.n,r.missing,r.invalid,fmt(r.mean),fmt(r.median),fmt(r.sd),c.target,fmt(r.gap),r.attained,r.below,fmt(r.rate)]}
-function facultyClassGroups(c){
+function facultyClassGroups(c,grouping='class'){
+ if(grouping!=='class'){const m=new Map();c.records.forEach(r=>add(m,cmLabel(r,grouping),r));return [...m].map(([name,rs])=>({id:JSON.stringify([grouping,name]),name,stats:facultyStats(rs,c.target),records:rs.length})).sort((a,b)=>cmCompare(a.name,b.name,grouping))}
  const m=new Map();c.records.filter(r=>s(r.cls)).forEach(r=>add(m,group(r),r));
  return [...m].map(([id,rs])=>({id,name:groupName(rs[0]),course:rs[0].course||'',cls:rs[0].cls,stats:facultyStats(rs,c.target),records:rs.length})).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
 }
@@ -56,18 +57,19 @@ function facultyClassChart(rows,title){
  facultyLevels.forEach(([label],i)=>{const x=35+(i%5)*210,y=bottom+44+Math.floor(i/5)*26;svg.append(svgNode('rect',{x,y:y-12,width:17,height:13,fill:facultyColors[i]}),svgNode('text',{x:x+24,y,fill:'#18344d'},label))});return svg;
 }
 function renderFacultyClasses(c){
- const groups=facultyClassGroups(c);options($('facultyClass'),groups.map(g=>[g.id,g.name]),true);
- $('facultyClass').options[0].textContent=tr('全クラス比較','Compare all classes');
+ const grouping=$('facultyGrouping').value,groups=facultyClassGroups(c,grouping);options($('facultyClass'),groups.map(g=>[g.id,g.name]),true);
+ $('facultyClass').options[0].textContent=tr('全グループ比較','Compare all groups');
  const selected=$('facultyClass').value,metric=$('facultyClassMetric').value;
  $('facultyClassMetric').disabled=!!selected;
  const rows=facultyClassRows(c,groups,selected,metric),label=metrics.find(([k])=>k===metric)[1];
- $('facultyClassSummary').textContent=tr('クラス数','Classes')+': '+groups.length+' / '+tr('クラス不明（学部全体にのみ含む）','Unassigned records (faculty total only)')+': '+c.records.filter(r=>!s(r.cls)).length;
- $('facultyClassChart').replaceChildren(facultyClassChart(rows,selected?tr('選択クラスと学部全体：技能別CEFR','Selected class vs faculty: CEFR by metric'):tr('クラス別CEFR分布','CEFR distribution by class')+' — '+label));
+ $('facultyClassSummary').textContent=tr('グループ数','Groups')+': '+groups.length+' / '+(grouping==='class'?tr('クラス不明（学部全体にのみ含む）','Unassigned records (faculty total only)'):tr('クラス不明（属性未設定に含む）','Unassigned records (included in unassigned attribute groups)'))+': '+c.records.filter(r=>!s(r.cls)).length;
+ $('facultyClassChart').replaceChildren(facultyClassChart(rows,selected?tr('選択グループと学部全体：技能別CEFR','Selected group vs faculty: CEFR by metric'):tr('グループ別CEFR分布','CEFR distribution by group')+' — '+label));
  pTable('facultyClassTable',[tr('対象','Group'),'N',tr('欠損','Missing'),tr('範囲外','Out of range'),...facultyLevels.map(([name])=>name)],rows.map(r=>[r.rowLabel,r.n,r.missing,r.invalid,...r.counts.map(n=>n+' ('+(r.n?pFmt(100*n/r.n)+'%':'—')+')')]));
 }
 function appendFacultyClassExport(wb,c){
  const groups=facultyClassGroups(c),rows=[['Scope','All loaded classes; same attempt mode and Delivery as faculty analysis; class/instructor filters ignored'],['Attempt mode',c.mode],['Delivery',c.delivery||'All'],['Unassigned records (faculty total only)',c.records.filter(r=>!s(r.cls)).length],[],['Course','Class','Metric','Records','Valid N','Missing','Out of range',...facultyLevels.map(([n])=>n+' N'),...facultyLevels.map(([n])=>n+' %')],...groups.flatMap(g=>g.stats.map(r=>[g.course,g.cls,r.label,g.records,r.n,r.missing,r.invalid,...r.counts,...r.counts.map(n=>r.n?pRound(100*n/r.n):'')]))];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Class CEFR');
+ for(const [g,sheet] of [['level','Level CEFR'],['major','Major CEFR'],['majorLevel','Major Level CEFR']]){const gs=facultyClassGroups(c,g),rr=[['Class master',cmState.active],['Attempt mode',c.mode],['Delivery',c.delivery||'All'],['Group','Metric','Records','Valid N','Missing','Out of range',...facultyLevels.map(([n])=>n+' N'),...facultyLevels.map(([n])=>n+' %')],...gs.flatMap(x=>x.stats.map(r=>[x.name,r.label,x.records,r.n,r.missing,r.invalid,...r.counts,...r.counts.map(n=>r.n?pRound(100*n/r.n):'')]))];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rr),sheet)}
 }
 
 function renderFaculty(a){
