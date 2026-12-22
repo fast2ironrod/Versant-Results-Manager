@@ -55,12 +55,13 @@ const rosterRow=r=>fields.map(k=>r[k]??'');
 function schema(t){
  if(t==='roster')return [rh(),rosterRow];
  if(t==='rows')return [[...rh(),'Status','Completion Date','Overall',tr('確認事項','Review notes'),tr('出典','Source')],r=>[...rosterRow(r),r.status,r.date,r.overall??'',r.flags,r.source]];
+ if(t==='unknown')return [[tr('科目','Course'),tr('クラス','Class'),tr('担当教員','Instructor'),'TIN',tr('学生証番号（未確認）','Student ID (unconfirmed)'),tr('氏名（参考）','Name (if available)'),'Status','Completion Date','Overall',tr('確認事項','Review notes'),tr('出典','Source')],r=>[r.course,r.cls,r.teacher,r.tin,r.id,r.name,r.status,r.date,r.overall??'',r.flags,r.source]];
  if(t==='issues')return [[tr('確認事項','Issue'),'TIN',tr('学生証番号','Student ID'),tr('氏名','Name'),tr('科目','Course'),tr('クラス','Class'),tr('詳細','Details'),tr('出典','Source')],r=>[r.type,r.tin,r.id,r.name,r.course,r.cls,r.detail,r.source]];
  if(t==='classes')return [[tr('科目','Course'),tr('クラス','Class'),tr('学生数','Students'),tr('受験済','Completed'),tr('未完了・要確認','Incomplete / review'),tr('受験率','Completion rate'),tr('最新点平均','Mean latest score')],r=>[r.course,r.cls,r.total,data.hasResults?r.done:'',data.hasResults?r.total-r.done:'',data.hasResults&&r.total?Math.round(r.done/r.total*1000)/10+'%':'',r.avg??'']];
  const n=Math.max(0,...data.students.map(r=>r.attempts.length));
  return [[...rh().slice(2,7),tr('TIN一覧','TINs'),tr('受験回数','Completed attempts'),'Status',...Array.from({length:n},(_,i)=>tr((i+1)+'回目 Overall','Attempt '+(i+1)+' Overall')),tr('最新Overall','Latest Overall'),tr('最高Overall','Best Overall'),tr('TIN別Status','Status by TIN'),tr('確認事項','Review notes')],r=>[r.course,r.cls,r.teacher,r.id,r.name,r.tins,data.hasResults?r.count:'',r.status,...Array.from({length:n},(_,i)=>r.orderKnown?r.attempts[i]?.overall??'':''),r.latest??'',r.best??'',r.statuses,r.flags]];
 }
-const names={students:['学生別集計','Students'],rows:['TIN別一覧','TIN results'],roster:['統合名簿','Merged roster'],issues:['要確認一覧','Review'],classes:['クラス別集計','Class summary']};
+const names={students:['学生別集計','Students'],rows:['TIN別一覧','TIN results'],roster:['統合名簿','Merged roster'],issues:['要確認一覧','Review'],unknown:['TIN使用者未確認','Unconfirmed TIN users'],classes:['クラス別集計','Class summary']};
 function options(el,items,all){const prev=el.value;el.replaceChildren();if(all)el.add(new Option(tr('すべて','All'),''));for(const [v,t] of items)el.add(new Option(t,v));if([...el.options].some(o=>o.value===prev))el.value=prev}
 function setup(){
  const groups=new Map();data.roster.forEach(r=>groups.set(group(r),groupName(r)));
@@ -71,9 +72,9 @@ function setup(){
 }
 function render(){
  if(!data)return;
- const stats=[[tr('名簿行','Roster rows'),data.roster.length],[tr('学生数（科目・クラス別）','Student-class records'),data.students.length],[tr('受験済','Completed'),data.hasResults?data.students.filter(r=>r.count>0).length:'—'],[tr('未完了・要確認','Incomplete / review'),data.hasResults?data.students.filter(r=>!r.count).length:'—'],[tr('要確認','Review items'),data.issues.length]];
+ const stats=[[tr('名簿行','Roster rows'),data.roster.length],[tr('学生数（科目・クラス別）','Student-class records'),data.students.length],[tr('受験済','Completed'),data.hasResults?data.students.filter(r=>r.count>0).length:'—'],[tr('未完了・要確認','Incomplete / review'),data.hasResults?data.students.filter(r=>!r.count).length:'—'],[tr('TIN使用者未確認','Unconfirmed TIN users'),data.hasResults?new Set(data.unknown.map(r=>r.tin)).size:'—'],[tr('要確認','Review items'),data.issues.length]];
  $('stats').replaceChildren(...stats.map(([k,v])=>{const d=document.createElement('div');d.className='stat';const b=document.createElement('b');b.textContent=v;d.append(b,document.createTextNode(k));return d}));
- document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])});
+ document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])+(b.dataset.tab==='unknown'&&data.hasResults?' ('+new Set(data.unknown.map(r=>r.tin)).size+')':'');if(b.dataset.tab==='unknown')b.hidden=!data.hasResults});
  const [headers,row]=schema(tab),q=key($('search').value).toLowerCase(),g=$('filter').value,t=$('teacher').value;
  const subset=data[tab].filter(r=>(!g||group(r)===g)&&(!t||tab==='classes'||s(r.teacher).split(' / ').includes(t))&&(!q||row(r).some(x=>key(x).toLowerCase().includes(q)))&&(!($('incomplete').checked&&tab==='students'&&data.hasResults)||!r.count||!!r.flags));
  const table=$('table');table.replaceChildren();
@@ -85,7 +86,7 @@ function render(){
 function safeSheet(n,wb){const base=s(n).replace(/[:\\\/?*\[\]]/g,'_').slice(0,31)||'Sheet';let name=base,i=2;while(wb.SheetNames.some(x=>x.toLowerCase()===name.toLowerCase())){const suf='_'+i++;name=base.slice(0,31-suf.length)+suf}return name}
 function append(wb,t,rows,name){const [heads,row]=schema(t),ws=XLSX.utils.aoa_to_sheet([heads,...rows.map(row)]);ws['!cols']=heads.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...rows.slice(0,100).map(r=>s(row(r)[i]).length+2)))}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))}
 function workbook(g=null,onlyRoster=false){
- const wb=XLSX.utils.book_new();for(const t of onlyRoster?['roster','issues']:data.hasResults?['students','rows','roster','issues','classes']:['roster','issues']){
+ const wb=XLSX.utils.book_new();for(const t of onlyRoster?['roster','issues']:data.hasResults?['students','rows','roster','unknown','issues','classes']:['roster','issues']){
   append(wb,t,data[t].filter(r=>g===null||group(r)===g));
  }return wb;
 }
@@ -96,8 +97,8 @@ async function download(){
  if(mode==='all'||mode==='roster'){XLSX.writeFile(workbook(null,mode==='roster'),mode==='roster'?'Merged_Roster.xlsx':'Versant_All.xlsx');return}
  const groups=[...new Map(data.roster.map(r=>[group(r),groupName(r)]))];
  if(mode==='class'){const g=$('classOut').value;XLSX.writeFile(workbook(g),'Versant_'+cleanFile(groups.find(x=>x[0]===g)?.[1])+'.xlsx');return}
- if(mode==='sheets'){const wb=XLSX.utils.book_new();for(const [g,name] of groups){for(const t of data.hasResults?['students','rows']:['roster'])append(wb,t,data[t].filter(r=>group(r)===g),name+'_'+tr(...names[t]))}append(wb,'issues',data.issues);XLSX.writeFile(wb,'Versant_By_Class.xlsx');return}
- if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();let i=1;for(const [g,name] of groups)zip.file(String(i++).padStart(3,'0')+'_'+cleanFile(name)+'.xlsx',XLSX.write(workbook(g),{bookType:'xlsx',type:'array'}));zip.file('Review_All.xlsx',XLSX.write(workbook(null,true),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
+ if(mode==='sheets'){const wb=XLSX.utils.book_new();for(const [g,name] of groups){for(const t of data.hasResults?['students','rows']:['roster'])append(wb,t,data[t].filter(r=>group(r)===g),name+'_'+tr(...names[t]))}if(data.hasResults)append(wb,'unknown',data.unknown);append(wb,'issues',data.issues);XLSX.writeFile(wb,'Versant_By_Class.xlsx');return}
+ if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();let i=1;for(const [g,name] of groups)zip.file(String(i++).padStart(3,'0')+'_'+cleanFile(name)+'.xlsx',XLSX.write(workbook(g),{bookType:'xlsx',type:'array'}));zip.file('Review_All.xlsx',XLSX.write(workbook(null,!data.hasResults),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
 }
 function localize(){
  document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
