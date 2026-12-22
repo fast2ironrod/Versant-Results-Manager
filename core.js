@@ -105,3 +105,9 @@ function spareTINUsers(roster,results,issues){
  }
  return out.sort((a,b)=>groupName(a).localeCompare(groupName(b),'ja',{numeric:true})||s(a.id).localeCompare(s(b.id),'ja',{numeric:true})||s(a.tin).localeCompare(s(b.tin)));
 }
+
+// Disjoint student-course-class counts; review issues are separate, overlapping diagnostics.
+function studentCountBreakdown(students){
+ const total=students.length,completed=students.filter(r=>r.count>0).length,incomplete=students.filter(r=>!(r.count>0)&&r.hasMatchedResult).length,notTaken=students.filter(r=>!(r.count>0)&&!r.hasMatchedResult).length;
+ return {total,completed,incomplete,notTaken};
+}
