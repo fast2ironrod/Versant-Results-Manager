@@ -128,14 +128,25 @@ function renderExportColumns(){
  $('exportDefault').onclick=()=>{exportChoices.delete(t);renderExportColumns()};
  $('exportFromScreen').onclick=()=>{exportChoices.set(t,new Set(hiddenColumns(t,headers,columnChoices)));renderExportColumns()};
 }
-function append(wb,t,rows,name){
- const [heads,row]=schema(t),cols=exportColumns(t,heads),headers=cols.map(i=>heads[i]),values=rows.map(r=>{const v=row(r);return cols.map(i=>v[i])});
+function append(wb,t,rows,name,teacherOnly=false){
+ const [heads,row]=schema(t);
+ const cols=teacherOnly&&t==='students'?exportColumns(t,heads).filter(i=>defaultColumns('students',heads).includes(i)):exportColumns(t,heads);
+ if(!cols.length)throw Error(tr('教員配布用の成績処理列を1つ以上選択してください。','Select at least one grading column for instructor distribution.'));
+ const headers=cols.map(i=>heads[i]),values=rows.map(r=>{const v=row(r);return cols.map(i=>v[i])});
  const ws=XLSX.utils.aoa_to_sheet([headers,...values]);ws['!cols']=headers.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...values.slice(0,100).map(v=>s(v[i]).length+2)))}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))
 }
 function workbook(g=null,onlyRoster=false){
  const wb=XLSX.utils.book_new();for(const t of onlyRoster?['roster','issues']:data.hasResults?['students','rows','roster','unknown','allResults','issues','classes']:['roster','issues']){
   append(wb,t,data[t].filter(r=>g===null||group(r)===g));
  }return wb;
+}
+function classReportType(){return data.hasResults?'students':'roster'}
+function appendClassReport(wb,g,name){
+ const t=classReportType();
+ append(wb,t,data[t].filter(r=>group(r)===g),name,data.hasResults);
+}
+function classWorkbook(g){
+ const wb=XLSX.utils.book_new();appendClassReport(wb,g);return wb;
 }
 const cleanFile=x=>s(x).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)||'class';
 function classFilenames(groups,roster){
@@ -157,9 +168,9 @@ async function download(){
  if(!data)return;const mode=$('mode').value;
  if(mode==='all'||mode==='roster'){XLSX.writeFile(workbook(null,mode==='roster'),mode==='roster'?'Merged_Roster.xlsx':'Versant_All.xlsx');return}
  const groups=[...new Map(data.roster.map(r=>[group(r),groupName(r)]))],filenames=classFilenames(groups,data.roster);
- if(mode==='class'){const g=$('classOut').value;XLSX.writeFile(workbook(g),filenames.get(g)||'versant.xlsx');return}
- if(mode==='sheets'){const wb=XLSX.utils.book_new();for(const [g,name] of groups){for(const t of data.hasResults?['students','rows']:['roster'])append(wb,t,data[t].filter(r=>group(r)===g),name+'_'+tr(...names[t]))}if(data.hasResults){append(wb,'unknown',data.unknown);append(wb,'allResults',data.allResults)}append(wb,'issues',data.issues);XLSX.writeFile(wb,'Versant_By_Class.xlsx');return}
- if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();for(const [g] of groups)zip.file(filenames.get(g),XLSX.write(workbook(g),{bookType:'xlsx',type:'array'}));zip.file('Review_All.xlsx',XLSX.write(workbook(null,!data.hasResults),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
+ if(mode==='class'){const g=$('classOut').value;XLSX.writeFile(classWorkbook(g),filenames.get(g)||'versant.xlsx');return}
+ if(mode==='sheets'){const wb=XLSX.utils.book_new();for(const [g,name] of groups)appendClassReport(wb,g,name+'_'+tr(...names[classReportType()]));XLSX.writeFile(wb,'Versant_By_Class.xlsx');return}
+ if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();for(const [g] of groups)zip.file(filenames.get(g),XLSX.write(classWorkbook(g),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
 }
 function localize(){
  document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
