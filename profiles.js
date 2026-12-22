@@ -3,7 +3,7 @@ const skills=metrics.filter(([k])=>k!=='overall');
 const pFmt=v=>v==null?'—':Number(v.toFixed(2)).toString();
 const pRound=v=>v==null?'':Math.round(v*10000)/10000;
 const pValue=(r,k)=>score(r[k]);
-const pGroup=(r,g)=> (g==='class'?groupName(r):g==='course'?r.course:g==='teacher'?r.teacher:g==='delivery'?r.delivery:tr('全体','Overall'))||tr('不明','Unknown');
+const pGroup=(r,g)=> (cmLabel(r,g)??(g==='class'?groupName(r):g==='course'?r.course:g==='teacher'?r.teacher:g==='delivery'?r.delivery:tr('全体','Overall')))||tr('不明','Unknown');
 function profileStats(records,target){
  return skills.map(([k,label])=>{
   const vals=records.map(r=>pValue(r,k)).filter(v=>v!==null),d=describe(vals);
@@ -16,7 +16,7 @@ function profileZ(stats,base){
 }
 function profileGroups(a,target){
  const m=new Map();a.records.forEach(r=>add(m,pGroup(r,a.grouping),r));
- return [...m].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([name,rs])=>({name,rs,stats:profileStats(rs,target)}));
+ return [...m].sort((x,y)=>cmCompare(x[0],y[0],a.grouping)).map(([name,rs])=>({name,rs,stats:profileStats(rs,target)}));
 }
 function paired(records,k,l){
  const pts=records.flatMap(r=>{const x=pValue(r,k),y=pValue(r,l);return x===null||y===null?[]:[[x,y]]});
