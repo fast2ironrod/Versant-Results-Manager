@@ -28,7 +28,7 @@ function mergeRoster(base,extra,issues){
  }
  return out;
 }
-function calculate(roster,results,issues,hasResults){
+function calculate(roster,results,issues,hasResults,gradeSettings={matched:10,unmatched:0}){
  const rm=new Map(),tm=new Map(),sm=new Map(),unknown=[];
  const flag=(ja,en,r,d)=>issues.push({type:tr(ja,en),...r,detail:d});
  results.forEach(r=>{if(r.tin)add(rm,r.tin,r);else flag('結果TINなし','Missing result TIN',r,'')});
@@ -55,7 +55,7 @@ function calculate(roster,results,issues,hasResults){
   if(hasResults&&r.id&&r.tin&&!matches.length)mark('名簿TIN未照合','Unmatched roster TIN','');
   if(hit&&completed(status)&&overall===null)mark('完了・得点なし','Completed without score','');
   if(hit&&!completed(status)&&evidence)mark('Status要確認','Check status','');
-  const item={...r,...resultValues(duplicate?null:hit),status,overall:duplicate?null:overall,flags:flags.join(' / '),done:!!hit&&!duplicate&&completed(status),uncertain:duplicate||(!hit&&!!r.id)||(!completed(status)&&evidence)};
+  const item={...r,...resultValues(duplicate?null:hit),status,overall:duplicate?null:overall,flags:flags.join(' / '),matched:matches.length>0,done:!!hit&&!duplicate&&completed(status),uncertain:duplicate||(!hit&&!!r.id)||(!completed(status)&&evidence)};
   if(r.id)add(sm,JSON.stringify([group(r),r.id]),item);
   return item;
  });
@@ -69,7 +69,7 @@ function calculate(roster,results,issues,hasResults){
   if(teachers.length>1){flags.push(tr('担当教員不一致','Conflicting teachers'));flag('担当教員不一致','Conflicting teachers',first,teachers.join(' / '))}
   if(!orderKnown){flags.push(tr('受験順要確認','Check attempt order'));flag('受験順要確認','Check attempt order',first,tr('完了日時が不明または同一','Missing or identical completion dates'))}
   const scores=attempts.map(x=>x.overall).filter(x=>x!==null);
-  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,status:!hasResults?'':attempts.length?[...new Set(attempts.map(x=>x.status))].join(' / '):rs.some(x=>x.uncertain)?tr('要確認','Review'):rs.map(x=>x.status).filter(Boolean).join(' / ')||tr('未完了','Incomplete'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
+  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,grade:hasResults?(rs.some(x=>x.matched)?gradeSettings.matched:gradeSettings.unmatched):null,status:!hasResults?'':attempts.length?[...new Set(attempts.map(x=>x.status))].join(' / '):rs.some(x=>x.matched)?[...new Set(rs.filter(x=>x.matched).map(x=>x.status||tr('Statusなし','No status')))].join(' / '):tr('未照合（未受験）','Unmatched (not taken)'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
  }
  const allResults=results.map(r=>{
   const found=tm.get(r.tin)||[],match=found.length===1?found[0]:null;
