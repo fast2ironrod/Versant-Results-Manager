@@ -50,11 +50,31 @@ function pBar(stats,field,scale,title){
   svg.append(svgNode('rect',{x:Math.min(x(start),x(v)),y:y-10,width:Math.max(1,Math.abs(x(v)-x(start))),height:20,rx:2,fill:color}),svgNode('text',{x:x(v)+(isGap&&v<0?-6:6),y:y+4,'text-anchor':isGap&&v<0?'end':'start',fill:'#18344d'},(isGap&&v>0?'+':'')+pFmt(v)+(isRate?'%':'')+' (n='+ (isGap?r.gapN:r.n)+')'));
  });return svg;
 }
-function pHeatColor(td,v,mode){
- if(v==null){td.style.background='#e5e7eb';td.style.color='#555';return}
- const t=mode==='diff'?Math.max(-1,Math.min(1,v/15)):Math.max(-1,Math.min(1,(v-50)/40));
- const a=t<0?[190,78,55]:[24,120,111],b=[248,245,229],f=Math.abs(t);
- td.style.background='rgb('+b.map((x,i)=>Math.round(x+(a[i]-x)*f)).join(',')+')';td.style.color=f>.73?'#fff':'#24313a';td.style.textAlign='center';
+function heatColors(v,mode,contrast='standard'){
+ if(v==null||!Number.isFinite(v))return {background:'#e5e7eb',color:'#49515a'};
+ const gamma=({standard:1,strong:.55,extra:.30})[contrast]??1;
+ const t=mode==='diff'?Math.max(-1,Math.min(1,v/15)):Math.max(0,Math.min(1,(v-10)/80));
+ const base=mode==='diff'?[255,255,255]:[240,249,247];
+ const end=t<0?[162,28,43]:[0,87,80],f=Math.pow(Math.abs(t),gamma);
+ const rgb=base.map((x,i)=>Math.round(x+(end[i]-x)*f));
+ const lin=x=>{const c=x/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4};
+ const luminance=.2126*lin(rgb[0])+.7152*lin(rgb[1])+.0722*lin(rgb[2]);
+ return {background:'rgb('+rgb.join(',')+')',color:luminance>.179?'#000000':'#ffffff'};
+}
+function pHeatColor(td,v,mode,contrast='standard'){
+ Object.assign(td.style,heatColors(v,mode,contrast));td.style.textAlign='center';
+}
+function renderHeatLegend(mode,contrast){
+ const el=$('heatLegend');el.replaceChildren();
+ const values=mode==='diff'?[-15,-10,-5,0,5,10,15]:[10,20,30,40,50,60,70,80,90];
+ for(const v of values){
+  const item=document.createElement('div'),swatch=document.createElement('div'),label=document.createElement('small');
+  item.className='heat-legend-item';swatch.className='heat-legend-swatch';Object.assign(swatch.style,heatColors(v,mode,contrast));
+  label.textContent=mode==='diff'?(v===-15?'≤−15':v===15?'≥+15':v>0?'+'+v:String(v)):v===10?'≤10':v===90?'≥90':String(v);
+  item.append(swatch,label);el.append(item);
+ }
+ const item=document.createElement('div'),swatch=document.createElement('div'),label=document.createElement('small');item.className='heat-legend-item';swatch.className='heat-legend-swatch';Object.assign(swatch.style,heatColors(null,mode,contrast));label.textContent=tr('欠損','Missing');item.append(swatch,label);el.append(item);
+ $('heatWeakWrap').hidden=mode!=='diff';
 }
 const radarSelected=new Set();let radarInitialized=false;
 function pRadar(ctx){
@@ -86,8 +106,12 @@ function renderProfiles(a){
  $('profileGap').replaceChildren(pBar(stats,'gap',scale,tr('技能 − Overall（同一受験内）','Skill − Overall (paired)')));
  $('profileTargetPlot').replaceChildren(pBar(target===null?stats.map(r=>({...r,rate:null})):stats,'rate',scale,tr('目標点未達率','Below target (%)')));
  pTable('profileTable',['Skill','N',tr('欠損','Missing'),tr('平均','Mean'),tr('SD','SD'),tr('中央値','Median'),tr('Overallとの差','Gap vs Overall'),tr('ペアN','Paired N'),tr('未達率','Below target')],stats.map(r=>[r.label,r.n,r.missing,pFmt(r.mean),pFmt(r.sd),pFmt(r.median),pFmt(r.gap),r.gapN,target===null||r.rate===null?'—':pFmt(r.rate)+'%']));
- const mode=$('heatMode').value,heat=groups.map(g=>g.stats.map((r,i)=>mode==='diff'?(r.mean===null||base[i].mean===null?null:r.mean-base[i].mean):r.mean));
- pTable('profileHeat',[tr('グループ','Group'),...skills.map(x=>x[1])],groups.map((g,i)=>[g.name,...heat[i].map(pFmt)]),(td,i,j)=>{if(j){const r=groups[i].stats[j-1];pHeatColor(td,heat[i][j-1],mode);td.title='n='+r.n+' / '+tr('全体平均','Reference mean')+'='+pFmt(base[j-1].mean)}else{td.style.cursor='pointer';td.tabIndex=0;td.onclick=()=>{$('profileDrill').value=groups[i].name;renderProfiles(a)};td.onkeydown=e=>{if(e.key==='Enter')td.click()}}});
+ const mode=$('heatMode').value,contrast=$('heatContrast').value,showValues=$('heatNumbers').checked,highlight=$('heatWeak').checked;
+ renderHeatLegend(mode,contrast);
+ const heat=groups.map(g=>g.stats.map((r,i)=>mode==='diff'?(r.mean===null||base[i].mean===null?null:r.mean-base[i].mean):r.mean));
+ pTable('profileHeat',[tr('グループ','Group'),...skills.map(x=>x[1])],groups.map((g,i)=>[g.name,...heat[i].map(pFmt)]),(td,i,j)=>{if(j){const r=groups[i].stats[j-1];const v=heat[i][j-1],formatted=v===null?'—':(mode==='diff'&&v>0?'+':'')+pFmt(v);pHeatColor(td,v,mode,contrast);
+ td.title=r.label+': '+formatted+' / n='+r.n+' / '+tr('全体平均','Reference mean')+'='+pFmt(base[j-1].mean);td.setAttribute('aria-label',td.title);td.style.fontVariantNumeric='tabular-nums';td.style.fontWeight='600';
+ const weak=mode==='diff'&&highlight&&v!==null&&v<=-8;if(weak)td.style.boxShadow='inset 0 0 0 2px '+(heatColors(v,mode,contrast).color);td.textContent=showValues?((weak?'▼ ':'')+formatted):weak?'▼':v===null?'—':''}else{td.style.cursor='pointer';td.tabIndex=0;td.onclick=()=>{$('profileDrill').value=groups[i].name;renderProfiles(a)};td.onkeydown=e=>{if(e.key==='Enter')td.click()}}});
  const valid=new Set(groups.map(g=>g.name));for(const name of radarSelected)if(!valid.has(name))radarSelected.delete(name);
  if(!radarInitialized){groups.slice(0,3).forEach(g=>radarSelected.add(g.name));radarInitialized=groups.length>0}
  const choices=$('radarChoices');choices.replaceChildren();groups.forEach(g=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=radarSelected.has(g.name);c.disabled=!c.checked&&radarSelected.size>=6;c.onchange=()=>{if(c.checked)radarSelected.add(g.name);else radarSelected.delete(g.name);renderProfiles(a)};l.append(c,document.createTextNode(g.name));choices.append(l)});
