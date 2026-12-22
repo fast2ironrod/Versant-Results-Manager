@@ -1,5 +1,6 @@
 
 let lang='ja', data=null, raw=null, tab='students', logs=[];
+let gradeSettings={matched:10,unmatched:0};
 const tr=(ja,en)=>lang==='ja'?ja:en, $=id=>document.getElementById(id);
 const aliases={no:['No.','No'],tin:['TIN(Test Identification Number)','Test Identification Number','TIN'],course:['開設科目名称','科目名','科目','Course','Course Name'],cls:['授業クラス','クラス','Class'],teacher:['成績担当教員_氏名','担当教員','教員名','Teacher','Instructor'],id:['学生証番号','学籍番号','学生番号','Student ID','Student Number'],name:['学生_氏名','学生氏名','氏名','Student Name','Name'],note:['備考','Notes','Remarks'],status:['Status'],date:['Completion Date'],overall:['Overall']};
 Object.assign(aliases,Object.fromEntries(resultColumns.map(([k,label])=>[k,[label]])));
@@ -47,7 +48,7 @@ async function readFiles(files,kind){
 }
 function rerun(){
  const issues=[];const roster=mergeRoster(raw.base,raw.extra,issues);
- data=calculate(roster,raw.results,issues,raw.hasResults);
+ data=calculate(roster,raw.results,issues,raw.hasResults,gradeSettings);
  const m=new Map();data.students.forEach(r=>add(m,group(r),r));
  data.classes=[...m.values()].map(rs=>{const points=rs.map(r=>r.latest).filter(x=>x!==null);return {course:rs[0].course,cls:rs[0].cls,total:rs.length,done:rs.filter(r=>r.count>0).length,avg:points.length?Math.round(points.reduce((a,b)=>a+b,0)/points.length*10)/10:null}});
 }
@@ -62,7 +63,7 @@ function schema(t){
  if(t==='issues')return [[tr('確認事項','Issue'),'TIN',tr('学生証番号','Student ID'),tr('氏名','Name'),tr('科目','Course'),tr('クラス','Class'),tr('詳細','Details'),tr('出典','Source')],r=>[r.type,r.tin,r.id,r.name,r.course,r.cls,r.detail,r.source]];
  if(t==='classes')return [[tr('科目','Course'),tr('クラス','Class'),tr('学生数','Students'),tr('受験済','Completed'),tr('未完了・要確認','Incomplete / review'),tr('受験率','Completion rate'),tr('最新点平均','Mean latest score')],r=>[r.course,r.cls,r.total,data.hasResults?r.done:'',data.hasResults?r.total-r.done:'',data.hasResults&&r.total?Math.round(r.done/r.total*1000)/10+'%':'',r.avg??'']];
  const n=Math.max(0,...data.students.map(r=>r.attempts.length));
- return [[...rh().slice(2,7),tr('TIN一覧','TINs'),tr('受験回数','Completed attempts'),'Status',...Array.from({length:n},(_,i)=>tr((i+1)+'回目 Overall','Attempt '+(i+1)+' Overall')),tr('最新Overall','Latest Overall'),tr('最高Overall','Best Overall'),tr('TIN別Status','Status by TIN'),tr('確認事項','Review notes')],r=>[r.course,r.cls,r.teacher,r.id,r.name,r.tins,data.hasResults?r.count:'',r.status,...Array.from({length:n},(_,i)=>r.orderKnown?r.attempts[i]?.overall??'':''),r.latest??'',r.best??'',r.statuses,r.flags]];
+ return [[...rh().slice(2,7),tr('TIN一覧','TINs'),tr('受験回数','Completed attempts'),'Status',...Array.from({length:n},(_,i)=>tr((i+1)+'回目 Overall','Attempt '+(i+1)+' Overall')),tr('最新Overall','Latest Overall'),tr('最高Overall','Best Overall'),tr('TIN別Status','Status by TIN'),tr('確認事項','Review notes'),tr('成績換算','Grade points')],r=>[r.course,r.cls,r.teacher,r.id,r.name,r.tins,data.hasResults?r.count:'',r.status,...Array.from({length:n},(_,i)=>r.orderKnown?r.attempts[i]?.overall??'':''),r.latest??'',r.best??'',r.statuses,r.flags,r.grade??'']];
 }
 const names={students:['学生別集計','Students'],rows:['TIN別一覧','TIN results'],roster:['統合名簿','Merged roster'],issues:['要確認一覧','Review'],unknown:['TIN使用者未確認','Unconfirmed TIN users'],allResults:['Versant全結果','All Versant results'],classes:['クラス別集計','Class summary'],analysis:['統計分析','Statistics']};
 function options(el,items,all){const prev=el.value;el.replaceChildren();if(all)el.add(new Option(tr('すべて','All'),''));for(const [v,t] of items)el.add(new Option(t,v));if([...el.options].some(o=>o.value===prev))el.value=prev}
@@ -88,7 +89,7 @@ function renderColumns(headers){
  });
  $('showAllColumns').onclick=()=>{columnChoices.delete(tab);render()};
  $('basicColumns').onclick=()=>{
-  const preferred=tab==='students'?headers.map((_,i)=>i).filter(i=>i<8||/Overall/.test(headers[i])):tab==='rows'?[1,3,5,6,9,10,11,17]:['unknown','allResults'].includes(tab)?[0,1,2,3,4,5,7,8,9,15]:headers.map((_,i)=>i);
+  const preferred=tab==='students'?headers.map((_,i)=>i).filter(i=>i<8||/Overall/.test(headers[i])||i===headers.length-1):tab==='rows'?[1,3,5,6,9,10,11,17]:['unknown','allResults'].includes(tab)?[0,1,2,3,4,5,7,8,9,15]:headers.map((_,i)=>i);
   columnChoices.set(tab,new Set(headers.map((_,i)=>i).filter(i=>!preferred.includes(i))));render();
  };
 }
@@ -129,12 +130,12 @@ async function download(){
 function localize(){
  document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
  $('search').placeholder=tr('氏名・学生証番号・TINなど','Name, student ID, TIN...');
- $('lang').value=lang;updateMode();if(raw){rerun();setup()} 
+ $('lang').value=lang;$('gradeMessage').textContent='';updateMode();if(raw){rerun();setup()} 
 }
 function taskMode(){return document.querySelector('[name=taskMode]:checked').value}
 function updateMode(){
  const merge=taskMode()==='merge';
- $('resultBox').hidden=merge;
+ $('resultBox').hidden=merge;$('gradeSettings').hidden=merge;
  $('rosterTitle').textContent=merge?tr('先生から回収した名簿（予備TIN記入済み）','Returned class rosters (spare TIN details included)'):tr('学生名簿（予備TIN記入済み）','Student roster (spare TIN details included)');
 }
 document.querySelectorAll('[name=taskMode]').forEach(el=>el.onchange=()=>{$('reset').click();const isMerge=taskMode()==='merge';document.querySelector('[name=sourceMode][value="'+(isMerge?'files':'sheets')+'"]').checked=true;$('roster').multiple=isMerge;updateMode()});
@@ -157,6 +158,18 @@ document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.datas
 for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
 $('mode').onchange=()=>{$('classOut').hidden=$('mode').value!=='class'};
 $('download').onclick=async()=>{const b=$('download');b.disabled=true;try{await download()}catch(e){$('msg').textContent=e.message}finally{b.disabled=false}};
+function applyGradeSettings(){
+ const matched=$('gradeMatched'),unmatched=$('gradeUnmatched');
+ if(!matched.validity.valid||!unmatched.validity.valid||!Number.isFinite(matched.valueAsNumber)||!Number.isFinite(unmatched.valueAsNumber)){
+  $('gradeMessage').textContent=tr('0以上の数値を入力してください。未適用です。','Enter nonnegative numbers. Changes not applied.');return false;
+ }
+ gradeSettings={matched:matched.valueAsNumber,unmatched:unmatched.valueAsNumber};
+ $('gradeMessage').textContent=tr('設定を反映しました。','Settings applied.');
+ if(raw){rerun();render()}return true;
+}
+$('gradeApply').onclick=applyGradeSettings;
+$('gradeDefault').onclick=()=>{$('gradeMatched').value='10';$('gradeUnmatched').value='0';applyGradeSettings()};
+for(const id of ['gradeMatched','gradeUnmatched'])$(id).oninput=()=>{$('gradeMessage').textContent=tr('変更後は「適用」を押してください。','Click Apply to use the new values.')};
 for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin'])$(id).onchange=renderAnalysis;
 $('statExport').onclick=exportAnalysis;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
 localize();
