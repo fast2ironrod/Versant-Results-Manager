@@ -156,3 +156,29 @@ function unknownTINBreakdown(roster,unknown){
  for(const tin of ids){const rs=map.get(tin)||[];if(rs.length>1)counts.ambiguous++;else if(!rs.length)counts.outside++;else if(isSpareTIN(rs[0]))counts.spare++;else counts.other++}
  return counts;
 }
+
+// A single cross-tab partitions every merged-roster row exactly once.
+// Student status uses all TINs for that student; the columns describe the representative row only.
+function unifiedCountBreakdown(roster,students,results=null){
+ const hasResults=results!==null,columns=hasResults?['regular','known','unknown','unused','review']:['regular','spare'];
+ const keys=hasResults?['completed','incomplete','notTaken','unclassified','extra','blank']:['registered','extra','blank'];
+ const empty=()=>Object.fromEntries([...columns.map(k=>[k,0]),['total',0]]);
+ const rows=Object.fromEntries(keys.map(k=>[k,empty()])),groups=new Map(),tm=new Map(),rm=new Map(),sm=new Map();
+ const sk=r=>JSON.stringify([group(r),r.id]);
+ for(const r of roster)if(r.tin)add(tm,r.tin,r);
+ for(const r of results||[])if(r.tin)add(rm,r.tin,r);
+ for(const r of students)sm.set(sk(r),r);
+ const col=r=>!isSpareTIN(r)?'regular':!hasResults?'spare':spareTINCategory(r,(tm.get(r.tin)||[]).length,rm.get(r.tin)||[]);
+ const put=(k,r)=>{rows[k][col(r)]++;rows[k].total++};
+ for(const r of roster){if(!r.id)put('blank',r);else add(groups,sk(r),r)}
+ for(const [id,rs] of groups){
+  const first=rs.find(r=>!isSpareTIN(r))||rs[0],st=sm.get(id);
+  const k=!hasResults?'registered':!st?'unclassified':st.count>0?'completed':st.hasMatchedResult?'incomplete':'notTaken';
+  put(k,first);for(const r of rs)if(r!==first)put('extra',r);
+ }
+ const sum=ks=>{const x=empty();for(const k of ks)for(const col of [...columns,'total'])x[col]+=rows[k][col];return x};
+ const includedKeys=keys.filter(k=>k!=='extra'&&k!=='blank');
+ const included=sum(includedKeys),excluded=sum(['extra','blank']),total=sum(keys),count=studentCountBreakdown(students);
+ const consistent=total.total===roster.length&&included.total===students.length&&included.total+excluded.total===total.total&&(!hasResults||(!rows.unclassified.total&&rows.completed.total===count.completed&&rows.incomplete.total===count.incomplete&&rows.notTaken.total===count.notTaken));
+ return {hasResults,columns,rows,includedKeys,included,excluded,total,consistent};
+}
