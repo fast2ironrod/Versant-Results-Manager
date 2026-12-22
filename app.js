@@ -64,7 +64,7 @@ function schema(t){
  const n=Math.max(0,...data.students.map(r=>r.attempts.length));
  return [[...rh().slice(2,7),tr('TIN一覧','TINs'),tr('受験回数','Completed attempts'),'Status',...Array.from({length:n},(_,i)=>tr((i+1)+'回目 Overall','Attempt '+(i+1)+' Overall')),tr('最新Overall','Latest Overall'),tr('最高Overall','Best Overall'),tr('TIN別Status','Status by TIN'),tr('確認事項','Review notes')],r=>[r.course,r.cls,r.teacher,r.id,r.name,r.tins,data.hasResults?r.count:'',r.status,...Array.from({length:n},(_,i)=>r.orderKnown?r.attempts[i]?.overall??'':''),r.latest??'',r.best??'',r.statuses,r.flags]];
 }
-const names={students:['学生別集計','Students'],rows:['TIN別一覧','TIN results'],roster:['統合名簿','Merged roster'],issues:['要確認一覧','Review'],unknown:['TIN使用者未確認','Unconfirmed TIN users'],allResults:['Versant全結果','All Versant results'],classes:['クラス別集計','Class summary']};
+const names={students:['学生別集計','Students'],rows:['TIN別一覧','TIN results'],roster:['統合名簿','Merged roster'],issues:['要確認一覧','Review'],unknown:['TIN使用者未確認','Unconfirmed TIN users'],allResults:['Versant全結果','All Versant results'],classes:['クラス別集計','Class summary'],analysis:['統計分析','Statistics']};
 function options(el,items,all){const prev=el.value;el.replaceChildren();if(all)el.add(new Option(tr('すべて','All'),''));for(const [v,t] of items)el.add(new Option(t,v));if([...el.options].some(o=>o.value===prev))el.value=prev}
 function setup(){
  const groups=new Map();data.roster.forEach(r=>groups.set(group(r),groupName(r)));
@@ -96,7 +96,10 @@ function render(){
  if(!data)return;
  const stats=[[tr('名簿行','Roster rows'),data.roster.length],[tr('学生数（科目・クラス別）','Student-class records'),data.students.length],[tr('受験済','Completed'),data.hasResults?data.students.filter(r=>r.count>0).length:'—'],[tr('未完了・要確認','Incomplete / review'),data.hasResults?data.students.filter(r=>!r.count).length:'—'],[tr('TIN使用者未確認','Unconfirmed TIN users'),data.hasResults?new Set(data.unknown.map(r=>r.tin)).size:'—'],[tr('要確認','Review items'),data.issues.length]];
  $('stats').replaceChildren(...stats.map(([k,v])=>{const d=document.createElement('div');d.className='stat';const b=document.createElement('b');b.textContent=v;d.append(b,document.createTextNode(k));return d}));
- document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])+(b.dataset.tab==='unknown'&&data.hasResults?' ('+new Set(data.unknown.map(r=>r.tin)).size+')':'');if(['unknown','allResults'].includes(b.dataset.tab))b.hidden=!data.hasResults});
+ document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])+(b.dataset.tab==='unknown'&&data.hasResults?' ('+new Set(data.unknown.map(r=>r.tin)).size+')':'');if(['unknown','allResults','analysis'].includes(b.dataset.tab))b.hidden=!data.hasResults});
+ const isAnalysis=tab==='analysis';
+ $('analysisPanel').hidden=!isAnalysis;$('columns').hidden=isAnalysis;$('tableWrap').hidden=isAnalysis;$('search').hidden=isAnalysis;$('incompleteWrap').hidden=isAnalysis;$('shown').hidden=isAnalysis;
+ if(isAnalysis){renderAnalysis();return}
  const [headers,row]=schema(tab),q=key($('search').value).toLowerCase(),g=$('filter').value,t=$('teacher').value;
  const subset=data[tab].filter(r=>(!g||group(r)===g)&&(!t||tab==='classes'||s(r.teacher).split(' / ').includes(t))&&(!q||row(r).some(x=>key(x).toLowerCase().includes(q)))&&(!($('incomplete').checked&&tab==='students'&&data.hasResults)||!r.count||!!r.flags));
  const visible=visibleColumns(headers);renderColumns(headers);
@@ -154,4 +157,6 @@ document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.datas
 for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
 $('mode').onchange=()=>{$('classOut').hidden=$('mode').value!=='class'};
 $('download').onclick=async()=>{const b=$('download');b.disabled=true;try{await download()}catch(e){$('msg').textContent=e.message}finally{b.disabled=false}};
+for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin'])$(id).onchange=renderAnalysis;
+$('statExport').onclick=exportAnalysis;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
 localize();
