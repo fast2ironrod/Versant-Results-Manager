@@ -33,7 +33,7 @@ function calculate(roster,results,issues,hasResults,gradeSettings={matched:10,un
  const flag=(ja,en,r,d)=>issues.push({type:tr(ja,en),...r,detail:d});
  results.forEach(r=>{if(r.tin)add(rm,r.tin,r);else flag('結果TINなし','Missing result TIN',r,'')});
  roster.forEach(r=>{if(r.tin)add(tm,r.tin,r);else flag('名簿TINなし','Missing roster TIN',r,'')});
- const used=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress)$/i.test(key(r.status));
+ const used=tinActivity;
  for(const [k,rs] of rm)if(!tm.has(k))rs.forEach(r=>{
   flag('名簿にない結果TIN','Result TIN not in roster',r,r.status+' / '+s(r.overall));
   if(used(r))unknown.push({...r,flags:tr('名簿未収録・使用者未確認','TIN absent from roster; user unconfirmed')});
@@ -83,12 +83,14 @@ function calculate(roster,results,issues,hasResults,gradeSettings={matched:10,un
 
 // Identify spare TINs from the student roster's explicit remarks.
 const isSpareTIN=r=>/^(?:[←⇐⟵])?予備\(利用した場合学生証番号[・･]氏名を記入\)/.test(key(r.note).replace(/\s+/g,''));
+// Shared evidence rule for the spare and unconfirmed-user reports.
+const tinActivity=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress|late[ _-]*hang[ _-]*up)$/i.test(key(r.status));
+const tinIdle=r=>/^(assigned|not started|unused|未受験|未開始|割当済み)$/i.test(key(r.status))||!s(r.status);
 function spareTINUsers(roster,results,issues){
  const current=new Map(),hits=new Map(),out=[];
  for(const r of roster)if(r.tin)add(current,r.tin,r);
  for(const r of results)if(r.tin)add(hits,r.tin,r);
- const used=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress|late[ _-]*hang[ _-]*up)$/i.test(key(r.status));
- const idle=r=>/^(assigned|not started|unused|未受験|未開始|割当済み)$/i.test(key(r.status))||!s(r.status);
+ const used=tinActivity,idle=tinIdle;
  for(const [tin,cs] of current){
   const marked=cs.filter(isSpareTIN);if(!marked.length)continue;
   const rs=hits.get(tin)||[],r=marked[0],hit=rs.length===1?rs[0]:null;
@@ -114,19 +116,41 @@ function studentCountBreakdown(students){
 
 // Reconcile physical merged-roster rows with the student-course-class aggregation.
 // One row per student group is retained, preferring a non-spare row when present.
-function rosterCountBreakdown(roster){
- const m=new Map();let blankSpare=0,blankOther=0,registeredSpare=0,extraSpare=0,extraOther=0,studentOnlySpare=0;
+function rosterCountBreakdown(roster,results=null){
+ const m=new Map(),spareRows={retained:[],extra:[],blank:[]};let blankSpare=0,blankOther=0,registeredSpare=0,extraSpare=0,extraOther=0,studentOnlySpare=0;
  for(const r of roster){
   const spare=isSpareTIN(r);
-  if(!r.id){if(spare)blankSpare++;else blankOther++;continue}
+  if(!r.id){if(spare){blankSpare++;spareRows.blank.push(r)}else blankOther++;continue}
   if(spare)registeredSpare++;
   add(m,JSON.stringify([group(r),r.id]),r);
  }
  for(const rs of m.values()){
-  const regular=rs.filter(r=>!isSpareTIN(r)).length,spare=rs.length-regular;
-  if(regular){extraOther+=regular-1;extraSpare+=spare}
-  else{studentOnlySpare++;extraSpare+=spare-1}
+  const sr=rs.filter(isSpareTIN),regular=rs.length-sr.length,spare=sr.length;
+  if(regular){extraOther+=regular-1;extraSpare+=spare;spareRows.extra.push(...sr)}
+  else{studentOnlySpare++;extraSpare+=spare-1;spareRows.retained.push(sr[0]);spareRows.extra.push(...sr.slice(1))}
  }
  const students=m.size,blank=blankSpare+blankOther,extra=extraSpare+extraOther,total=roster.length;
- return {total,students,extraSpare,extraOther,blankSpare,blankOther,blank,extra,registeredRows:total-blank,registeredSpare,markedSpare:registeredSpare+blankSpare,studentOnlySpare};
+ let spareBreakdown=null;
+ if(results!==null){
+  const rm=new Map(),tm=new Map();for(const r of roster)if(r.tin)add(tm,r.tin,r);for(const r of results)if(r.tin)add(rm,r.tin,r);
+  const classify=r=>{
+   const rs=rm.get(r.tin)||[];
+   if(!r.tin||(tm.get(r.tin)||[]).length!==1||rs.length>1)return 'review';
+   if(rs.some(tinActivity))return 'activity';
+   if(rs.some(x=>!tinIdle(x)))return 'review';
+   return 'noActivity';
+  };
+  const tally=rows=>{const x={activity:0,noActivity:0,review:0,total:rows.length};for(const r of rows)x[classify(r)]++;return x};
+  spareBreakdown=Object.fromEntries(Object.entries(spareRows).map(([k,rs])=>[k,tally(rs)]));
+  spareBreakdown.total=tally([...spareRows.retained,...spareRows.extra,...spareRows.blank]);
+ }
+ return {total,students,extraSpare,extraOther,blankSpare,blankOther,blank,extra,registeredRows:total-blank,registeredSpare,markedSpare:registeredSpare+blankSpare,studentOnlySpare,spareBreakdown};
+}
+
+// The unidentified-user list counts distinct TINs, not physical roster rows.
+function unknownTINBreakdown(roster,unknown){
+ const map=new Map();for(const r of roster)if(r.tin)add(map,r.tin,r);
+ const ids=new Set(unknown.map(r=>r.tin)),counts={spare:0,other:0,outside:0,ambiguous:0,total:ids.size};
+ for(const tin of ids){const rs=map.get(tin)||[];if(rs.length>1)counts.ambiguous++;else if(!rs.length)counts.outside++;else if(isSpareTIN(rs[0]))counts.spare++;else counts.other++}
+ return counts;
 }
