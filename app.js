@@ -6,7 +6,12 @@ const col=(row,k)=>row.findIndex(v=>aliases[k].some(a=>h(a)===h(v)));
 async function readFiles(files,kind){
  const out=[];
  for(const f of files){
-  const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
+  let wb;
+  try{wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false})}
+  catch(e){const msg=String(e?.message??e),label=kind==='result'?tr('Versant受験結果','Versant test results'):tr('学生名簿','Student roster');
+   const hint=/encrypt|password|protec|EncryptionInfo|DataSpaces/i.test(msg)?tr('暗号化・パスワード・秘密度ラベルなどの保護形式に対応していない可能性があります。Excelで開けるか確認し、大学の情報管理ルールに従って利用可能な形式について管理者に確認してください。','This file may use unsupported encryption, password protection or a sensitivity label. Check whether it opens in Excel and consult your administrator about permitted formats under your institution’s data handling policy.'):tr('Excelで正常に開けるか、ファイル形式が正しいか確認してください。','Check whether the file opens normally in Excel and uses a supported format.');
+   throw Error(label+' / '+f.name+'：'+hint+' ('+msg+')');
+  }
   let count=0,found=0;
   for(const sh of wb.SheetNames){
    const ws=wb.Sheets[sh];if(!ws['!ref'])continue;
