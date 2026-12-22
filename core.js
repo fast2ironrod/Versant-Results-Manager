@@ -1,6 +1,6 @@
 /* Versant Results Manager - local processing */
 const s=v=>String(v??'').trim(), key=v=>s(v).normalize('NFKC'), h=v=>key(v).toLowerCase().replace(/[\s_()（）]/g,'');
-const completed=v=>/^(completed|complete|完了)$/i.test(s(v)), score=v=>s(v)!==''&&Number.isFinite(Number(v))?Number(v):null;
+const completed=v=>/^(completed|complete|scored|完了|採点完了|採点済み)$/i.test(key(v)), score=v=>s(v)!==''&&Number.isFinite(Number(v))?Number(v):null;
 const add=(m,k,v)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(v)};
 const group=r=>JSON.stringify([r.course||'',r.cls||'']), groupName=r=>[r.course,r.cls].filter(Boolean).join(' / ')||tr('未設定','Unassigned');
 const dateVal=v=>{if(typeof v==='number')return (v-25569)*86400000;const n=Date.parse(s(v));return Number.isFinite(n)?n:null};
@@ -60,7 +60,7 @@ function calculate(roster,results,issues,hasResults){
   if(teachers.length>1){flags.push(tr('担当教員不一致','Conflicting teachers'));flag('担当教員不一致','Conflicting teachers',first,teachers.join(' / '))}
   if(!orderKnown){flags.push(tr('受験順要確認','Check attempt order'));flag('受験順要確認','Check attempt order',first,tr('完了日時が不明または同一','Missing or identical completion dates'))}
   const scores=attempts.map(x=>x.overall).filter(x=>x!==null);
-  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,status:!hasResults?'':attempts.length?'Completed':rs.some(x=>x.uncertain)?tr('要確認','Review'):rs.map(x=>x.status).filter(Boolean).join(' / ')||tr('未完了','Incomplete'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
+  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,status:!hasResults?'':attempts.length?[...new Set(attempts.map(x=>x.status))].join(' / '):rs.some(x=>x.uncertain)?tr('要確認','Review'):rs.map(x=>x.status).filter(Boolean).join(' / ')||tr('未完了','Incomplete'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
  }
  return {rows,students,issues,roster,hasResults};
 }
