@@ -218,7 +218,7 @@ function verificationPlan(wb,a){
   const eligible=referenceRows.filter(r=>s(r.id)&&s(r.cls)),counts=new Map();eligible.forEach(r=>{const id=s(r.id).normalize('NFKC');counts.set(id,(counts.get(id)||0)+1)});
   const clean=eligible.filter(r=>counts.get(s(r.id).normalize('NFKC'))===1),ir=base('Inference eligible unique students',clean);
   const ish='Class vs rest',start=header(ish,tr('クラス','Class'),'Skill'),fstart=header(ish,'Metric','Valid N before screening'),mode=inf.outlierMode,testIds=new Map();
-  check(ish,4,1,'family',ir,'overall');
+  check(ish,5,1,'family',ir,'overall');
   metrics.forEach(([k],i)=>fields(ish,fstart+i,ir,k,[[1,'n'],[2,'q','','',.25],[3,'q','','',.75],[4,'fenceLo',ir,'',mode],[5,'fenceHi',ir,'',mode],[6,'fenceRemoved',ir,'',mode]]));
   for(const gg of inf.results){const own=base('Inference group '+gg.id,clean.filter(r=>group(r)===gg.id)),rest=base('Inference rest '+gg.id,clean.filter(r=>group(r)!==gg.id));for(const [k] of metrics){const id='t'+tests.length;testIds.set(JSON.stringify([gg.id,k]),id);tests.push([id,own,rest,ir,k,mode,inf.method])}}
   const ops=['n','m','originalN','originalM','removedN','removedM','mean','rest','d','lo','hi','g','t','df','p','adj'];
