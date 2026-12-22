@@ -69,13 +69,15 @@ function calculate(roster,results,issues,hasResults,gradeSettings={matched:10,un
   if(teachers.length>1){flags.push(tr('担当教員不一致','Conflicting teachers'));flag('担当教員不一致','Conflicting teachers',first,teachers.join(' / '))}
   if(!orderKnown){flags.push(tr('受験順要確認','Check attempt order'));flag('受験順要確認','Check attempt order',first,tr('完了日時が不明または同一','Missing or identical completion dates'))}
   const scores=attempts.map(x=>x.overall).filter(x=>x!==null);
-  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,grade:hasResults?(rs.some(x=>x.matched)?gradeSettings.matched:gradeSettings.unmatched):null,status:!hasResults?'':attempts.length?[...new Set(attempts.map(x=>x.status))].join(' / '):rs.some(x=>x.matched)?[...new Set(rs.filter(x=>x.matched).map(x=>x.status||tr('Statusなし','No status')))].join(' / '):tr('未照合（未受験）','Unmatched (not taken)'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
+  const hasMatchedResult=rs.some(x=>x.matched);
+  students.push({...first,name:names.join(' / '),teacher:teachers.join(' / '),tins:rs.map(x=>x.tin).filter(Boolean).join(' / '),count:attempts.length,hasMatchedResult,grade:hasResults?(hasMatchedResult?gradeSettings.matched:gradeSettings.unmatched):null,status:!hasResults?'':attempts.length?[...new Set(attempts.map(x=>x.status))].join(' / '):rs.some(x=>x.matched)?[...new Set(rs.filter(x=>x.matched).map(x=>x.status||tr('Statusなし','No status')))].join(' / '):tr('未照合（未受験）','Unmatched (not taken)'),statuses:rs.map(x=>x.tin+': '+x.status).join(' / '),attempts,orderKnown,latest:attempts.length&&orderKnown?attempts.at(-1).overall:null,best:scores.length?Math.max(...scores):null,flags:flags.join(' / ')});
  }
  const allResults=results.map(r=>{
   const found=tm.get(r.tin)||[],match=found.length===1?found[0]:null;
   return {...(match||{}),...r,flags:!r.tin?tr('結果TINなし','Missing result TIN'):found.length>1?tr('名簿TIN重複','Duplicate roster TIN'):!match?tr('名簿にない結果TIN','Result TIN not in roster'):!match.id?tr('学生情報未確認','Student unconfirmed'):'',source:[match?.source,r.source].filter(Boolean).join(' | ')};
  });
- return {rows,students,issues,roster,hasResults,unknown,allResults};
+ const notTaken=hasResults?students.filter(r=>!r.hasMatchedResult).sort((a,b)=>groupName(a).localeCompare(groupName(b),'ja',{numeric:true})||s(a.id).localeCompare(s(b.id),'ja',{numeric:true})):[];
+ return {rows,students,notTaken,issues,roster,hasResults,unknown,allResults};
 }
 
 
