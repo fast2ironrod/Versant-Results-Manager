@@ -198,7 +198,7 @@ function verificationPlan(wb,a){
  const base=(label,rs)=>{if(byName.has(label))return byName.get(label);const id='s'+(++seq);byName.set(label,id);defs.push([id,'base','','',label]);rs.forEach(r=>scoreRows.push([id,...metrics.map(([k])=>score(r[k])??'')]));return id};
  const derived=(label,kind,parent,param='')=>{const id='s'+(++seq);defs.push([id,kind,parent,param,label]);return id};
  const selected=base('Selected',a.records),referenceRows=radarReference(a),ref=base('Faculty reference',referenceRows);
- const ctx=profileContext(a),gp=ctx.groups.map(g=>({name:g.name,rs:g.rs,id:base('Selected group '+g.name,g.rs)}));
+ const ctx=profileContext(a),gp=ctx.groups.map(g=>({name:g.name,rs:g.rs,id:base('Selected group '+g.id,g.rs),groupId:g.id})),groupSets=[{name:'Selected total',id:selected},...(a.grouping==='all'?[]:gp)];
  const sheets={};for(const name of wb.SheetNames)sheets[name]=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true,blankrows:true});
  const header=(name,x,y,start=0)=>{const i=sheets[name].findIndex((r,i)=>i>=start&&r[0]===x&&(y===undefined||r[1]===y));if(i<0)throw Error('Verification header missing: '+name+' / '+x+' / '+y);return i+1};
  const check=(sheet,row,col,op,set,metric,other='',metric2='',param='',precision='rounded')=>{
@@ -210,14 +210,14 @@ function verificationPlan(wb,a){
  const ds=[{name:a.summary.total.name,id:selected},...gp].filter((g,i)=>i===0||g.name!==a.summary.total.name||gp.length!==1);
  ds.forEach((g,i)=>fields('Statistics',i+1,g.id,a.metric,basic));
  const ps='Skill profiles',ph=header(ps,'Group','Skill');
- [{name:'Selected total',id:selected},...gp].forEach((g,i)=>skills.forEach(([k],j)=>{
+ groupSets.forEach((g,i)=>skills.forEach(([k],j)=>{
   const row=ph+i*skills.length+j;
   fields(ps,row,g.id,k,[[2,'n'],[3,'missing'],[4,'mean'],[5,'sd'],[6,'q','','',.5],[10,'z',ref],[11,'diff',ref]]);
   fields(ps,row,ref,k,[[7,'mean'],[8,'sd'],[9,'n']]);
   if(ctx.target!==null)fields(ps,row,g.id,k,[[13,'below','','',ctx.target],[14,'belowRate','','',ctx.target]]);
  }));
- function correlations(sh,start,sets,band=false){let row=start;for(const id of sets)for(const [k] of metrics)for(const [l] of metrics){if(band)check(sh,row,1,'records',id,k);check(sh,row,band?4:2,'r',id,k,'',l);check(sh,row,band?5:3,'pairN',id,k,'',l);row++}}
- correlations('Correlations',1,[selected]);
+ function correlations(sh,start,sets,band=false){let row=start;for(const id of sets)for(const [k] of metrics)for(const [l] of metrics){if(band)check(sh,row,1,'records',id,k);check(sh,row,band?4:3,'r',id,k,'',l);check(sh,row,band?5:4,'pairN',id,k,'',l);row++}}
+ correlations('Correlations',1,groupSets.map(g=>g.id));
  function radar(sh,sets){
   const mode=$('radarOutliers').value,first=header(sh,'Skill','Reference N');
   skills.forEach(([k],i)=>fields(sh,first+i,ref,k,[[1,'n'],[2,'q','','',.25],[3,'q','','',.75],[4,'fenceLo',ref,'',mode],[5,'fenceHi',ref,'',mode],[6,'fenceRemoved',ref,'',mode]]));
@@ -225,7 +225,7 @@ function verificationPlan(wb,a){
   sets.forEach((id,i)=>skills.forEach(([k],j)=>fields(sh,start+i*skills.length+j,id,k,[[2,'radarMean',ref,'',mode],[3,'n'],[4,'radarN',ref,'',mode],[5,'radarRemoved',ref,'',mode]])));
  }
  const chosen=gp.filter(g=>radarSelected.has(g.name)).slice(0,6);radar('Group radar',chosen.length?chosen.map(g=>g.id):[selected]);
- const b=benchmarkContext(a),g=$('benchClass').value,bs=base('Benchmark target before Overall exclusion',g?a.records.filter(r=>group(r)===g):a.records),br=derived('Benchmark ranked target','ranked',bs),fr=derived('Benchmark ranked faculty','ranked',ref),bt=derived('Benchmark target upper','top',bs,b.p),ft=derived('Benchmark faculty upper','top',ref,b.p),qs=[1,2,3,4].map(i=>derived('Faculty quartile '+i,'quartile',ref,i));
+ const b=benchmarkContext(a),bs=base('Benchmark target before Overall exclusion',b.selected),br=derived('Benchmark ranked target','ranked',bs),fr=derived('Benchmark ranked faculty','ranked',ref),bt=derived('Benchmark target upper','top',bs,b.p),ft=derived('Benchmark faculty upper','top',ref,b.p),qs=[1,2,3,4].map(i=>derived('Faculty quartile '+i,'quartile',ref,i));
  const sh='Score bands',bh=header(sh,'Skill','Selected mean');
  [[4,br],[5,fr],[6,bt],[7,ft]].forEach(([row,id])=>check(sh,row,1,'records',id,'overall'));
  check(sh,8,1,'cutoff',br,'overall','','',b.p);check(sh,9,1,'cutoff',fr,'overall','','',b.p);
@@ -240,12 +240,11 @@ function verificationPlan(wb,a){
  correlations('Band correlations',1,[br,fr,bt,ft,...qs],true);
  const inf=iContext(a);
  if(inf.valid){
-  const eligible=referenceRows.filter(r=>s(r.id)&&s(r.cls)),counts=new Map();eligible.forEach(r=>{const id=s(r.id).normalize('NFKC');counts.set(id,(counts.get(id)||0)+1)});
-  const clean=eligible.filter(r=>counts.get(s(r.id).normalize('NFKC'))===1),ir=base('Inference eligible unique students',clean);
-  const ish='Class vs rest',start=header(ish,tr('クラス','Class'),'Skill'),fstart=header(ish,'Metric','Valid N before screening'),mode=inf.outlierMode,testIds=new Map();
+  const clean=inf.clean,ir=base('Inference eligible unique students',clean);
+  const ish='Group vs rest',start=header(ish,tr('グループ','Group'),'Skill'),fstart=header(ish,'Metric','Valid N before screening'),mode=inf.outlierMode,testIds=new Map();
   check(ish,5,1,'family',ir,'overall');
   metrics.forEach(([k],i)=>fields(ish,fstart+i,ir,k,[[1,'n'],[2,'q','','',.25],[3,'q','','',.75],[4,'fenceLo',ir,'',mode],[5,'fenceHi',ir,'',mode],[6,'fenceRemoved',ir,'',mode]]));
-  for(const gg of inf.results){const own=base('Inference group '+gg.id,clean.filter(r=>group(r)===gg.id)),rest=base('Inference rest '+gg.id,clean.filter(r=>group(r)!==gg.id));for(const [k] of metrics){const id='t'+tests.length;testIds.set(JSON.stringify([gg.id,k]),id);tests.push([id,own,rest,ir,k,mode,inf.method])}}
+  for(const gg of inf.results){const own=base('Inference group '+gg.id,clean.filter(r=>analysisGroupId(r,a.grouping)===gg.id)),rest=base('Inference rest '+gg.id,clean.filter(r=>analysisGroupId(r,a.grouping)!==gg.id));for(const [k] of metrics){const id='t'+tests.length;testIds.set(JSON.stringify([gg.id,k]),id);tests.push([id,own,rest,ir,k,mode,inf.method])}}
   const ops=['n','m','originalN','originalM','removedN','removedM','mean','rest','d','lo','hi','g','t','df','p','adj'];
   inf.shown.forEach((gg,i)=>metrics.forEach(([k],j)=>ops.forEach((op,l)=>check(ish,start+i*metrics.length+j,2+l,'test',testIds.get(JSON.stringify([gg.id,k])),op,'','','',l>=14?'full':'rounded'))));
  }
@@ -255,10 +254,8 @@ function verificationPlan(wb,a){
   check(fsh,fcefr+i,1,'gseN',ref,k);
   facultyLevels.forEach((_,j)=>fields(fsh,fcefr+i,ref,k,[[2+j,'cefrN','','',j],[12+j,'cefrPct','','',j]]));
  });
- for(const [g,sh] of [['class','Class CEFR'],['level','Level CEFR'],['major','Major CEFR'],['majorLevel','Major Level CEFR']]){
-  const gs=facultyClassGroups(fc,g),isClass=g==='class',start=header(sh,isClass?'Course':'Group',isClass?'Class':'Metric'),off=isClass?1:0;
-  gs.forEach((gg,i)=>{const rs=fc.records.filter(r=>isClass?group(r)===gg.id:cmLabel(r,g)===gg.name),id=base('CEFR '+g+' '+gg.id,rs);facultyMetrics.forEach((k,j)=>{const row=start+i*facultyMetrics.length+j;fields(sh,row,id,k,[[2+off,'records'],[3+off,'gseN'],[4+off,'missing'],[5+off,'gseInvalid']]);facultyLevels.forEach((_,l)=>fields(sh,row,id,k,[[6+off+l,'cefrN','','',l],[16+off+l,'cefrPct','','',l]]))})});
- }
+ const gsh='Group CEFR',gstart=header(gsh,'Group','Metric');
+ groupSets.forEach((g,i)=>facultyMetrics.forEach((k,j)=>{const row=gstart+i*facultyMetrics.length+j;fields(gsh,row,g.id,k,[[2,'records'],[3,'gseN'],[4,'missing'],[5,'gseInvalid'],[26,'gseMean'],[27,'gseMedian'],[28,'gseSD'],[29,'gseGap','','',fc.target],[30,'gseAttain','','',fc.target],[31,'gseBelow','','',fc.target],[32,'gseRate','','',fc.target]]);facultyLevels.forEach((_,l)=>fields(gsh,row,g.id,k,[[6+l,'cefrN','','',l],[16+l,'cefrPct','','',l]]))}));
  return {scoreRows,defs,checks,tests};
 }
 
@@ -273,9 +270,9 @@ function vMethodology(settings,plan){
  {id:'profile',title:'2. 技能プロフィール・標準得点・目標未達率',sheets:'Skill profiles',ops:'z diff below belowRate',formula:vMath('<mrow><msub><mi>z</mi><mrow><mi>g</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>=</mo><mfrac><mrow><msub><mover><mi>x</mi><mo>¯</mo></mover><mrow><mi>g</mi><mo>,</mo><mi>k</mi></mrow></msub><mo>−</mo><msub><mover><mi>x</mi><mo>¯</mo></mover><mrow><mi>F</mi><mo>,</mo><mi>k</mi></mrow></msub></mrow><msub><mi>s</mi><mrow><mi>F</mi><mo>,</mo><mi>k</mi></mrow></msub></mfrac></mrow>')+'<div class="formula">未達率 = 100 × (x &lt; 目標点の件数) / 有効N</div>',detail:'g=対象集団、k=技能、F=学部参照集団（同じ受験モード・Delivery、クラス等の絞り込み前）。SD=0または算出不能ならzは欠損。平均差は対象−参照。ただし得点層比較の差は上位−対象。',r:'(mean(x)-mean(y))/sd(y); mean(x)-mean(y); sum(x < target); 100*mean(x < target)'},
  {id:'correlation',title:'3. Pearson相関',sheets:'Correlations / Band correlations',ops:'r pairN',formula:vMath('<mrow><mi>r</mi><mo>=</mo><mfrac><mrow><mo>∑</mo><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>−</mo><mover><mi>x</mi><mo>¯</mo></mover><mo>)</mo><mo>(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><mover><mi>y</mi><mo>¯</mo></mover><mo>)</mo></mrow><msqrt><mrow><mo>∑</mo><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>−</mo><mover><mi>x</mi><mo>¯</mo></mover><mo>)</mo></mrow><mn>2</mn></msup><mo>∑</mo><msup><mrow><mo>(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><mover><mi>y</mi><mo>¯</mo></mover><mo>)</mo></mrow><mn>2</mn></msup></mrow></msqrt></mfrac></mrow>'),detail:'2技能とも有効なペアのみ。ペアNが2未満、またはいずれかの分散が0ならrは欠損。上位指標と下位指標の相関は構成上高くなりうるため解釈に注意。',r:'ok <- is.finite(x) & is.finite(y); sum(ok); cor(x[ok], y[ok], method="pearson")'},
  {id:'bands',title:'4. 上位得点層・四分位群・パーセンタイル',sheets:'Score bands / Quartile profiles / Band correlations',ops:'cutoff pctdiff',formula:'<div class="formula">順位 k = ceil(Np / 100)<br>上位層 = {x : Overall ≥ 降順第k位のOverall}<br>パーセンタイル差 = Q<sub>F,k</sub>(p / 100) − 対象技能平均</div>',detail:'Overall欠損は除外。境界点の同点者は全員含めるので上位層比率は指定値より大きくなりうる。四分位群は学部OverallのType 7 Q1/Q2/Q3で分け、境界以下を下位側に入れる。技能別の平均等はそれぞれ有効得点のみ。',r:'sort(x, decreasing=TRUE)[ceiling(length(x)*p/100)]; quantile(y,p/100,type=7)'},
- {id:'radar',title:'5. レーダー・共通外れ値除外',sheets:'Group radar / Score band radar / Class vs rest',ops:'radarMean radarN radarRemoved fenceLo fenceHi fenceRemoved',formula:'<div class="formula">L = Q1 − k × IQR; U = Q3 + k × IQR<br>有効範囲: L ≤ x ≤ U<br>除外数 = 除外前N − 除外後N</div>',detail:'参照集団の技能別IQRから共通境界を作る。k=1.5または3。N&lt;4、IQR=0、除外なしの設定なら適用しない。反復除外なし。レーダーと推測統計の外れ値設定は独立。上位層への所属は除外前に確定。',r:'quantile(y,c(.25,.75),type=7); x[x>=L & x<=U]; mean(x_filtered)'},
- {id:'inference',title:'6. Welch検定・Hedges g・多重比較補正',sheets:'Class vs rest',ops:'test family',formula:vMath('<mrow><mi>t</mi><mo>=</mo><mfrac><mrow><mover><mi>x</mi><mo>¯</mo></mover><mo>−</mo><mover><mi>y</mi><mo>¯</mo></mover></mrow><msqrt><mrow><mi>v</mi><mo>+</mo><mi>w</mi></mrow></msqrt></mfrac><mspace width="1em"/><mi>df</mi><mo>=</mo><mfrac><msup><mrow><mo>(</mo><mi>v</mi><mo>+</mo><mi>w</mi><mo>)</mo></mrow><mn>2</mn></msup><mrow><mfrac><msup><mi>v</mi><mn>2</mn></msup><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></mfrac><mo>+</mo><mfrac><msup><mi>w</mi><mn>2</mn></msup><mrow><mi>m</mi><mo>−</mo><mn>1</mn></mrow></mfrac></mrow></mfrac></mrow>')+'<div class="formula">v = s<sub>x</sub>² / n; w = s<sub>y</sub>² / m<br>p = 2 P(T<sub>df</sub> ≥ |t|)<br>95% CI = 平均差 ± t<sub>.975,df</sub>√(v+w)<br>s<sub>p</sub>² = [(n−1)s<sub>x</sub>² + (m−1)s<sub>y</sub>²] / (n+m−2)<br>g = [1−3/(4(n+m−2)−1)] × (平均差 / s<sub>p</sub>)<br>Holm: p<sub>(i)</sub> × (M−i+1) の累積最大（上限1）<br>BH: p<sub>(i)</sub> × M/i の逆方向累積最小（上限1）</div>',detail:'各クラスとその他の適格クラスを比較（両側）。同一学生の複数記録等は除外済み集合を使用。CIは未補正。gは近似補正、分母0なら欠損。両群N≥2、標準誤差>0がWelch計算条件。補正対象Mは絞り込み前の計算可能な全検定。独立観測を仮定し、配置・クラス内相関・交絡を調整しない。',r:'pt(-abs(t),df)*2; qt(.975,df); p.adjust(p,method="holm"); p.adjust(p,method="BH")'},
- {id:'cefr',title:'7. CEFR分布・目標到達率',sheets:'Faculty attainment / Class CEFR / Level CEFR / Major CEFR / Major Level CEFR',ops:'gseN gseInvalid gseMean gseMedian gseSD gseGap gseAttain gseBelow gseRate cefrN cefrPct',formula:'<div class="formula">到達率 = 100 × (x ≥ 目標点の件数) / 有効N<br>CEFR比率 = 100 × 各帯の件数 / 有効N<br>平均点差 = 平均 − 目標点</div>',detail:'GSE 10–90のみ。下限を含む。現在のアプリ定義: Pre-A1=10, A1=22, A2=30, A2+=36, B1=43, B1+=51, B2=59, B2+=67, C1=76, C2=85。欠損・範囲外は別計数。Overall・Listening・Speaking・Manner of Speakingのみ換算。換算基準の適切性そのものは検証対象外。',r:'v <- x[x>=10 & x<=90]; sum(v>=target); 100*mean(v>=target); sum(v>=lower & v<upper)'}
+ {id:'radar',title:'5. レーダー・共通外れ値除外',sheets:'Group radar / Score band radar / Group vs rest',ops:'radarMean radarN radarRemoved fenceLo fenceHi fenceRemoved',formula:'<div class="formula">L = Q1 − k × IQR; U = Q3 + k × IQR<br>有効範囲: L ≤ x ≤ U<br>除外数 = 除外前N − 除外後N</div>',detail:'参照集団の技能別IQRから共通境界を作る。k=1.5または3。N&lt;4、IQR=0、除外なしの設定なら適用しない。反復除外なし。レーダーと推測統計の外れ値設定は独立。上位層への所属は除外前に確定。',r:'quantile(y,c(.25,.75),type=7); x[x>=L & x<=U]; mean(x_filtered)'},
+ {id:'inference',title:'6. Welch検定・Hedges g・多重比較補正',sheets:'Group vs rest',ops:'test family',formula:vMath('<mrow><mi>t</mi><mo>=</mo><mfrac><mrow><mover><mi>x</mi><mo>¯</mo></mover><mo>−</mo><mover><mi>y</mi><mo>¯</mo></mover></mrow><msqrt><mrow><mi>v</mi><mo>+</mo><mi>w</mi></mrow></msqrt></mfrac><mspace width="1em"/><mi>df</mi><mo>=</mo><mfrac><msup><mrow><mo>(</mo><mi>v</mi><mo>+</mo><mi>w</mi><mo>)</mo></mrow><mn>2</mn></msup><mrow><mfrac><msup><mi>v</mi><mn>2</mn></msup><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></mfrac><mo>+</mo><mfrac><msup><mi>w</mi><mn>2</mn></msup><mrow><mi>m</mi><mo>−</mo><mn>1</mn></mrow></mfrac></mrow></mfrac></mrow>')+'<div class="formula">v = s<sub>x</sub>² / n; w = s<sub>y</sub>² / m<br>p = 2 P(T<sub>df</sub> ≥ |t|)<br>95% CI = 平均差 ± t<sub>.975,df</sub>√(v+w)<br>s<sub>p</sub>² = [(n−1)s<sub>x</sub>² + (m−1)s<sub>y</sub>²] / (n+m−2)<br>g = [1−3/(4(n+m−2)−1)] × (平均差 / s<sub>p</sub>)<br>Holm: p<sub>(i)</sub> × (M−i+1) の累積最大（上限1）<br>BH: p<sub>(i)</sub> × M/i の逆方向累積最小（上限1）</div>',detail:'比較単位ごとの各グループとその他の適格グループを比較（両側）。同一学生の複数記録等は除外済み集合を使用。CIは未補正。gは近似補正、分母0なら欠損。両群N≥2、標準誤差>0がWelch計算条件。補正対象Mは絞り込み前の計算可能な全検定。独立観測を仮定し、配置・クラス内相関・交絡を調整しない。',r:'pt(-abs(t),df)*2; qt(.975,df); p.adjust(p,method="holm"); p.adjust(p,method="BH")'},
+ {id:'cefr',title:'7. CEFR分布・目標到達率',sheets:'Faculty attainment / Group CEFR',ops:'gseN gseInvalid gseMean gseMedian gseSD gseGap gseAttain gseBelow gseRate cefrN cefrPct',formula:'<div class="formula">到達率 = 100 × (x ≥ 目標点の件数) / 有効N<br>CEFR比率 = 100 × 各帯の件数 / 有効N<br>平均点差 = 平均 − 目標点</div>',detail:'GSE 10–90のみ。下限を含む。現在のアプリ定義: Pre-A1=10, A1=22, A2=30, A2+=36, B1=43, B1+=51, B2=59, B2+=67, C1=76, C2=85。欠損・範囲外は別計数。Overall・Listening・Speaking・Manner of Speakingのみ換算。換算基準の適切性そのものは検証対象外。',r:'v <- x[x>=10 & x<=90]; sum(v>=target); 100*mean(v>=target); sum(v>=lower & v<upper)'}
  ];
  const ops=new Set(plan.checks.slice(1).map(r=>r[2]));const covered=new Set(groups.flatMap(g=>g.ops.split(' ')));
  for(const op of ops)if(!covered.has(op))throw Error('Missing methodology section for '+op);
@@ -297,7 +294,7 @@ async function exportVerification(){
   zip.file('Versant_Statistics.xlsx',XLSX.write(wb,{bookType:'xlsx',type:'array'}));
   zip.file('analysis.R',verificationR);
   zip.file('data/analysis_data.csv',vCsv(plan.scoreRows));zip.file('data/sets.csv',vCsv(plan.defs));zip.file('data/checks.csv',vCsv(plan.checks));zip.file('data/tests.csv',vCsv(plan.tests));
-  const settings={version:document.querySelector('header h1 small')?.textContent,exportedAt:new Date().toISOString(),analysisView:$('analysisSection').value,mode:a.mode,metric:a.metric,grouping:a.grouping,classFilter:$('filter').value,teacherFilter:$('teacher').value?'Applied (redacted)':'',delivery:$('statDelivery').value,level:$('statLevel').value,major:$('statMajor').value,profileTarget:$('profileTarget').value,radarOutliers:$('radarOutliers').value,benchmarkTarget:$('benchClass').value,benchmarkUpper:$('benchPercent').value,benchmarkPercentile:$('benchQuantile').value,inferenceCorrection:$('inferCorrection').value,inferenceOutliers:$('inferOutliers').value,facultyGoal:$('facultyGoal').value,checkedCells:plan.checks.length-1};
+  const settings={version:document.querySelector('header h1 small')?.textContent,exportedAt:new Date().toISOString(),analysisView:$('analysisSection').value,mode:a.mode,metric:a.metric,grouping:a.grouping,classFilter:$('filter').value,teacherFilter:$('teacher').value?'Applied (redacted)':'',delivery:$('statDelivery').value,level:$('statLevel').value,major:$('statMajor').value,profileTarget:$('profileTarget').value,radarOutliers:$('radarOutliers').value,detailGroup:analysisDetail(a).name,benchmarkTarget:analysisDetail(a).name,benchmarkUpper:$('benchPercent').value,benchmarkPercentile:$('benchQuantile').value,inferenceCorrection:$('inferCorrection').value,inferenceOutliers:$('inferOutliers').value,facultyGoal:$('facultyGoal').value,checkedCells:plan.checks.length-1};
   zip.file('data/analysis_settings.json',JSON.stringify(settings,null,2));zip.file('README.html',vReadme(settings));zip.file('Methodology.html',vMethodology(settings,plan));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_Analysis_Verification.zip');
   $('verificationMessage').textContent=tr('検証対象セル数：','Numeric cells to check: ')+(plan.checks.length-1);
  }catch(e){$('verificationMessage').textContent=tr('検証出力エラー：','Verification export error: ')+e.message}finally{btn.disabled=false}
