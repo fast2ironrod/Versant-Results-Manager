@@ -59,7 +59,7 @@ function cmChangeProfile(copy){
  const old=cmProfile();cmState.profiles.push({name,order:copy?old.order:'',rows:copy?old.rows.map(r=>({...r})):[]});cmState.active=name;$('cmNewName').value='';cmSave();cmRender();cmRefreshAnalysis();
 }
 function cmExport(){
- const p=cmProfile(),wb=XLSX.utils.book_new(),rows=[['Course','Class','Level','Major'],...p.rows.map(r=>[r.course,r.cls,r.level,r.major])];
+ const p=cmProfile(),wb=XLSX.utils.book_new(),rows=[['Course','Class','Level','Major'],...cmCurrentRows().map(r=>[r.course,r.cls,r.level,r.major])];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Class Master');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Profile',p.name],['Level order',p.order]]),'Settings');
  XLSX.writeFile(wb,'Class_Master.xlsx');
 }
