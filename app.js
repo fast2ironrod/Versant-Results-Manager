@@ -133,7 +133,17 @@ function append(wb,t,rows,name,teacherOnly=false){
  const cols=teacherOnly&&t==='students'?exportColumns(t,heads).filter(i=>defaultColumns('students',heads).includes(i)):exportColumns(t,heads);
  if(!cols.length)throw Error(tr('教員配布用の成績処理列を1つ以上選択してください。','Select at least one grading column for instructor distribution.'));
  const headers=cols.map(i=>heads[i]),values=rows.map(r=>{const v=row(r);return cols.map(i=>v[i])});
- const ws=XLSX.utils.aoa_to_sheet([headers,...values]);ws['!cols']=headers.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...values.slice(0,100).map(v=>s(v[i]).length+2)))}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))
+ const ws=XLSX.utils.aoa_to_sheet([headers,...values]);ws['!cols']=headers.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...values.slice(0,100).map(v=>s(v[i]).length+2)))}));
+ ws['!autofilter']={ref:ws['!ref']};
+ if(teacherOnly&&t==='students'){
+  const note=tr('受験履歴あり: '+gradeSettings.matched+'点 (未受験以外のエラーも含む)、受験履歴なし: '+gradeSettings.unmatched+'点','Test record present: '+gradeSettings.matched+' points (including errors other than not taking the test); no test record: '+gradeSettings.unmatched+' points');
+  const r=values.length+1;
+  XLSX.utils.sheet_add_aoa(ws,[[note]],{origin:{r,c:0}});
+  if(headers.length>1)ws['!merges']=[{s:{r,c:0},e:{r,c:headers.length-1}}];
+  const width=ws['!cols'].reduce((sum,c)=>sum+c.wch,0),needed=Array.from(note).reduce((n,c)=>n+(/[^\x00-\x7f]/.test(c)?2:1),0)+4;
+  if(width<needed)ws['!cols'][0].wch+=needed-width;
+ }
+ XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))
 }
 function workbook(g=null,onlyRoster=false){
  const wb=XLSX.utils.book_new();for(const t of onlyRoster?['roster','issues']:data.hasResults?['students','rows','roster','unknown','allResults','issues','classes']:['roster','issues']){
