@@ -98,10 +98,43 @@ function renderColumns(headers){
   columnChoices.set(tab,new Set(headers.map((_,i)=>i).filter(i=>!preferred.includes(i))));render();
  };
 }
+function renderResultSummary(){
+ const count=studentCountBreakdown(data.students),fmt=n=>Number(n).toLocaleString(lang==='ja'?'ja-JP':'en-US');
+ const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x};
+ const root=$('stats'),summary=el('div','student-summary'),heading=el('div','student-summary-heading');
+ heading.append(el('div','student-summary-label',tr('学生数（科目・クラス別）','Student-course-class records')),el('strong','student-summary-total',fmt(count.total)),el('span','muted',tr(' 全体（絞り込み前）',' · Before filters')));
+ summary.append(heading);
+ if(data.hasResults){
+  const parts=[
+   ['completed',tr('受験済み（完了）','Completed'),count.completed,tr('完了した受験が1件以上','At least one completed attempt')],
+   ['incomplete',tr('未完了・要確認（照合済み）','Incomplete / review (matched)'),count.incomplete,tr('照合あり・完了なし','Matched result, no completed attempt')],
+   ['not-taken',tr('未受験（未照合）','Not taken (unmatched)'),count.notTaken,tr('正規・予備TINとも未照合','No matching regular or spare TIN')]
+  ];
+  const bar=el('div','student-summary-bar');bar.setAttribute('role','img');bar.setAttribute('aria-label',parts.map(p=>p[1]+': '+fmt(p[2])).join(' / '));
+  if(count.total)for(const [kind,label,n] of parts){const segment=el('div','student-segment '+kind);segment.style.width=(100*n/count.total)+'%';segment.title=label+': '+fmt(n);bar.append(segment)}
+  const cards=el('div','student-summary-parts');
+  for(const [kind,label,n,note] of parts){
+   const card=el('div','student-part '+kind),name=el('div','student-part-label',label),value=el('div','student-part-value');
+   value.append(el('strong','',fmt(n)),el('span','muted',count.total?(100*n/count.total).toFixed(1)+'%':'—'));
+   card.append(name,value,el('small','',note));cards.append(card);
+  }
+  const equation=el('div','student-summary-equation');parts.forEach(([kind,label,n],i)=>{if(i)equation.append(el('span','student-operator','+'));const term=el('span','student-equation-term '+kind,fmt(n));term.title=label;equation.append(term)});
+  equation.append(el('span','student-operator','='),el('strong','',fmt(count.total)),el('span','muted',tr(' 学生数と一致',' Matches total')));
+  summary.append(bar,cards,equation);
+ }else summary.append(el('p','muted',tr('名簿統合モード：受験状況は受験結果処理で表示します。','Roster consolidation: run test result processing to see the breakdown.')));
+ const diagnostics=el('div','student-diagnostics'),label=el('div','student-diagnostics-label',tr('参考・確認用件数（上の学生数の内訳には加えない）','Reference and review counts (not added to the student total)'));
+ const items=[
+  [tr('名簿行数','Roster rows'),data.roster.length,tr('正規・予備TINを含む','Includes regular and spare TINs')],
+  [tr('予備TIN使用','Spare TIN activity'),data.hasResults?data.spare.filter(r=>r.used).length:null,tr('TIN件数','TINs')],
+  [tr('TIN使用者未確認','Unconfirmed TIN users'),data.hasResults?new Set(data.unknown.map(r=>r.tin)).size:null,tr('TIN件数','TINs')],
+  [tr('要確認一覧','Review items'),data.issues.length,tr('指摘件数・重複あり','Issue count; overlaps possible')]
+ ];
+ const grid=el('div','student-diagnostic-grid');for(const [title,n,note] of items){const cell=el('div','student-diagnostic');cell.append(el('span','',title),el('strong','',n===null?'—':fmt(n)),el('small','',note));grid.append(cell)}
+ diagnostics.append(label,grid);root.replaceChildren(summary,diagnostics);
+}
 function render(){
  if(!data)return;
- const stats=[[tr('名簿行','Roster rows'),data.roster.length],[tr('学生数（科目・クラス別）','Student-class records'),data.students.length],[tr('受験済','Completed'),data.hasResults?data.students.filter(r=>r.count>0).length:'—'],[tr('未完了・要確認','Incomplete / review'),data.hasResults?data.students.filter(r=>!r.count).length:'—'],[tr('未受験（未照合）','Not taken (unmatched)'),data.hasResults?data.notTaken.length:'—'],[tr('TIN使用者未確認','Unconfirmed TIN users'),data.hasResults?new Set(data.unknown.map(r=>r.tin)).size:'—'],[tr('要確認','Review items'),data.issues.length]];
- $('stats').replaceChildren(...stats.map(([k,v])=>{const d=document.createElement('div');d.className='stat';const b=document.createElement('b');b.textContent=v;d.append(b,document.createTextNode(k));return d}));
+ renderResultSummary();
  document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])+(b.dataset.tab==='unknown'&&data.hasResults?' ('+new Set(data.unknown.map(r=>r.tin)).size+')':b.dataset.tab==='spare'&&data.hasResults?' ('+data.spare.filter(r=>r.used).length+')':b.dataset.tab==='notTaken'&&data.hasResults?' ('+data.notTaken.length+')':'');if(['unknown','spare','notTaken','allResults','analysis'].includes(b.dataset.tab))b.hidden=!data.hasResults});
  const isAnalysis=tab==='analysis';
  $('notTakenNotice').hidden=tab!=='notTaken';$('notTakenNotice').textContent=tr('正規・予備TINのいずれにも受験結果が照合されない学生のみ（科目・クラス・学生証番号単位）。Statusや得点の有無にかかわらず、照合済みの学生は除外します。TIN未登録や使用者未確認の予備TINがある場合は、未受験の確定前に要確認一覧も確認してください。','Only student-course-class records with no matching result for any regular or spare TIN. Matched students are excluded regardless of status or score. Review missing TINs and unidentified spare TIN users before confirming nonattendance.');
