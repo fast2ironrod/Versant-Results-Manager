@@ -198,7 +198,7 @@ function verificationPlan(wb,a){
  const base=(label,rs)=>{if(byName.has(label))return byName.get(label);const id='s'+(++seq);byName.set(label,id);defs.push([id,'base','','',label]);rs.forEach(r=>scoreRows.push([id,...metrics.map(([k])=>score(r[k])??'')]));return id};
  const derived=(label,kind,parent,param='')=>{const id='s'+(++seq);defs.push([id,kind,parent,param,label]);return id};
  const selected=base('Selected',a.records),referenceRows=radarReference(a),ref=base('Faculty reference',referenceRows);
- const ctx=profileContext(a),gp=ctx.groups.map(g=>({name:g.name,rs:g.rs,id:base('Selected group '+g.id,g.rs),groupId:g.id})),groupSets=[{name:'Selected total',id:selected},...(a.grouping==='all'?[]:gp)];
+ const ctx=profileContext(a),gp=ctx.groups.map(g=>({name:g.name,rs:g.rs,id:base('Selected group '+g.id,g.rs),groupId:g.id})),groupSets=analysisSets(a).map(g=>g.id?gp.find(x=>x.groupId===g.id):{name:g.name,id:selected});
  const sheets={};for(const name of wb.SheetNames)sheets[name]=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true,blankrows:true});
  const header=(name,x,y,start=0)=>{const i=sheets[name].findIndex((r,i)=>i>=start&&r[0]===x&&(y===undefined||r[1]===y));if(i<0)throw Error('Verification header missing: '+name+' / '+x+' / '+y);return i+1};
  const check=(sheet,row,col,op,set,metric,other='',metric2='',param='',precision='rounded')=>{
@@ -207,7 +207,7 @@ function verificationPlan(wb,a){
  };
  const fields=(sh,row,set,k,ops)=>ops.forEach(([col,op,other='',metric2='',param='',precision='rounded'])=>check(sh,row,col,op,set,k,other,metric2,param,precision));
  const basic=[[1,'n'],[2,'missing'],[3,'mean'],[4,'sd'],[5,'min'],[6,'q','','',.25],[7,'q','','',.5],[8,'q','','',.75],[9,'max'],[10,'iqr'],[11,'lo'],[12,'hi'],[13,'outliers']];
- const ds=[{name:a.summary.total.name,id:selected},...gp].filter((g,i)=>i===0||g.name!==a.summary.total.name||gp.length!==1);
+ const ds=gp.length===1?gp:[{name:a.summary.total.name,id:selected},...gp];
  ds.forEach((g,i)=>fields('Statistics',i+1,g.id,a.metric,basic));
  const ps='Skill profiles',ph=header(ps,'Group','Skill');
  groupSets.forEach((g,i)=>skills.forEach(([k],j)=>{
