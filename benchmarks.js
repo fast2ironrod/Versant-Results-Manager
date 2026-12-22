@@ -31,12 +31,12 @@ function benchmarkContext(a){
  return {...benchmarkData(a.records,reference,g,Number($('benchClassTop').value),Number($('benchFacultyTop').value)),g,name:groups.find(x=>x[0]===g)?.[1]||tr('対象クラスなし','No class'),hasClass:groups.length>0};
 }
 function benchmarkSeries(b){
- const srs=[['cm',tr('クラス平均','Class mean'),'#527eaa'],['fm',tr('学部平均','Faculty mean'),'#84949d'],['ct',tr('クラス最高者','Class top scorer'),'#d17b39'],['ft',tr('学部最高者','Faculty top scorer'),'#27877b']];
+ const srs=[['cm',tr('クラス平均','Class mean'),'#527eaa'],['fm',tr('学部平均','Faculty mean'),'#84949d'],['ct',tr('クラス最高得点取得者','Class top scorer'),'#d17b39'],['ft',tr('学部最高得点取得者','Faculty top scorer'),'#27877b']];
  return srs.map(([key,name,color])=>({key,name,color,stats:b.rows.filter(r=>r.k!=='overall').map(r=>({mean:r[key],n:key==='cm'?r.cn:key==='fm'?r.fn:r[key]===null?0:1}))}));
 }
 function benchmarkRadar(b){
  const lines=benchmarkSeries(b).filter(x=>x.stats.some(r=>r.mean!==null)),scale=profileScale([...b.classRows,...b.reference]);
- const w=750,h=420,cx=375,cy=205,R=135,svg=graphBase(w,h,tr('最高者との技能プロフィール比較','Top scorer skill profiles'));
+ const w=750,h=420,cx=375,cy=205,R=135,svg=graphBase(w,h,tr('最高得点取得者との技能プロフィール比較','Top scorer skill profiles'));
  const point=(i,v)=>[cx+R*(v-scale.min)/(scale.max-scale.min)*Math.sin(i*Math.PI*2/5),cy-R*(v-scale.min)/(scale.max-scale.min)*Math.cos(i*Math.PI*2/5)];
  for(let j=1;j<=4;j++){const v=scale.min+(scale.max-scale.min)*j/4;svg.append(svgNode('polygon',{points:skills.map((_,i)=>point(i,v).join(',')).join(' '),fill:'none',stroke:'#d4dfe7'}),svgNode('text',{x:cx+4,y:point(0,v)[1]+11,fill:'#637789'},pFmt(v)))}
  skills.forEach(([,label],i)=>{const [x,y]=point(i,scale.max),a=Math.sin(i*Math.PI*2/5),c=Math.cos(i*Math.PI*2/5);svg.append(svgNode('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#d4dfe7'}),svgNode('text',{x:x+15*a,y:y-15*c+4,'text-anchor':a>.2?'start':a<-.2?'end':'middle',fill:'#18344d'},label))});
@@ -46,17 +46,17 @@ function benchmarkRadar(b){
  });return svg;
 }
 function benchmarkGap(b){
- const w=810,h=metrics.length*52+80,left=220,right=75,svg=graphBase(w,h,tr('最高者との差（最高者 − クラス平均）','Gap to top scorer (top minus class mean)'));
+ const w=810,h=metrics.length*52+80,left=220,right=75,svg=graphBase(w,h,tr('最高得点取得者との差（最高得点取得者 − クラス平均）','Gap to top scorer (top minus class mean)'));
  const vals=b.rows.flatMap(r=>[r.cGap,r.fGap]).filter(v=>v!==null),max=Math.max(10,Math.ceil(Math.max(0,...vals.map(Math.abs))/10)*10),x=v=>left+(v+max)/(2*max)*(w-left-right);
  for(let i=0;i<=4;i++){const v=-max+i*max/2;svg.append(svgNode('line',{x1:x(v),x2:x(v),y1:38,y2:h-38,stroke:v===0?'#8092a0':'#e1e8ed'}),svgNode('text',{x:x(v),y:h-21,'text-anchor':'middle'},pFmt(v)))}
  b.rows.forEach((r,i)=>{const y=52+i*52;svg.append(svgNode('text',{x:left-10,y:y+6,'text-anchor':'end',fill:'#18344d'},r.label));[r.cGap,r.fGap].forEach((v,j)=>{if(v===null)return;const yy=y-8+j*18;svg.append(svgNode('rect',{x:Math.min(x(0),x(v)),y:yy,width:Math.max(1,Math.abs(x(v)-x(0))),height:13,fill:j?'#27877b':'#d17b39'}),svgNode('text',{x:x(v)+(v<0?-5:5),y:yy+11,'text-anchor':v<0?'end':'start',fill:'#18344d'},(v>0?'+':'')+pFmt(v)))})});
- svg.append(svgNode('text',{x:15,y:h-7,fill:'#d17b39'},tr('橙：クラス最高者','Orange: class top')),svgNode('text',{x:225,y:h-7,fill:'#27877b'},tr('青緑：学部最高者','Teal: faculty top')));return svg;
+ svg.append(svgNode('text',{x:15,y:h-7,fill:'#d17b39'},tr('橙：クラス最高得点取得者','Orange: class top')),svgNode('text',{x:225,y:h-7,fill:'#27877b'},tr('青緑：学部最高得点取得者','Teal: faculty top')));return svg;
 }
 function renderBenchmark(a){
  const b=benchmarkContext(a);
  $('benchSummary').textContent=b.hasClass?b.name+' / '+tr('クラス最高Overall','Class top Overall')+': '+pFmt(b.c?score(b.c.overall):null)+' (n='+b.cTop.length+') / '+tr('学部最高Overall','Faculty top Overall')+': '+pFmt(b.f?score(b.f.overall):null)+' (n='+b.fTop.length+')':tr('比較可能なクラスがありません。','No eligible classes.');
  $('benchRadar').replaceChildren(benchmarkRadar(b));$('benchGap').replaceChildren(benchmarkGap(b));
- pTable('benchTable',['Skill',tr('クラス平均','Class mean'),'N',tr('学部平均','Faculty mean'),'N',tr('クラス最高者','Class top'),tr('学部最高者','Faculty top'),tr('クラス最高−平均','Class top − mean'),tr('学部最高−クラス平均','Faculty top − class mean'),tr('学部最高−クラス最高','Faculty top − class top')],b.rows.map(r=>[r.label,pFmt(r.cm),r.cn,pFmt(r.fm),r.fn,pFmt(r.ct),pFmt(r.ft),pFmt(r.cGap),pFmt(r.fGap),pFmt(r.topGap)]));
+ pTable('benchTable',['Skill',tr('クラス平均','Class mean'),'N',tr('学部平均','Faculty mean'),'N',tr('クラス最高得点取得者','Class top'),tr('学部最高得点取得者','Faculty top'),tr('クラス最高得点取得者−平均','Class top − mean'),tr('学部最高得点取得者−クラス平均','Faculty top − class mean'),tr('学部最高得点取得者−クラス最高得点取得者','Faculty top − class top')],b.rows.map(r=>[r.label,pFmt(r.cm),r.cn,pFmt(r.fm),r.fn,pFmt(r.ct),pFmt(r.ft),pFmt(r.cGap),pFmt(r.fGap),pFmt(r.topGap)]));
 }
 function appendBenchmarkExport(wb,a){
  const b=benchmarkContext(a);if(!b.hasClass)return;
