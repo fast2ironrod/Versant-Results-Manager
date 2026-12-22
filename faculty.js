@@ -40,7 +40,7 @@ function facultyRow(r,c,fmt){return [r.label,r.n,r.missing,r.invalid,fmt(r.mean)
 function facultyClassGroups(c,grouping='class'){
  if(grouping!=='class'){const m=new Map();c.records.forEach(r=>add(m,cmLabel(r,grouping),r));return [...m].map(([name,rs])=>({id:JSON.stringify([grouping,name]),name,stats:facultyStats(rs,c.target),records:rs.length})).sort((a,b)=>cmCompare(a.name,b.name,grouping))}
  const m=new Map();c.records.filter(r=>s(r.cls)).forEach(r=>add(m,group(r),r));
- return [...m].map(([id,rs])=>({id,name:groupName(rs[0]),course:rs[0].course||'',cls:rs[0].cls,stats:facultyStats(rs,c.target),records:rs.length})).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+ return [...m].map(([id,rs])=>({id,name:groupName(rs[0]),course:rs[0].course||'',cls:rs[0].cls,stats:facultyStats(rs,c.target),records:rs.length})).sort((a,b)=>cmCompare(a.name,b.name,'class',a,b));
 }
 function facultyClassRows(c,groups,selected,metric){
  const base={name:tr('学部全体','Faculty total'),stats:c.stats};
