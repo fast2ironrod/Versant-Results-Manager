@@ -125,11 +125,16 @@ function renderResultSummary(){
  const rc=rosterCountBreakdown(data.roster,data.hasResults?raw.results:null),reconcile=el('div','student-summary roster-reconcile'),rh=el('div','student-summary-heading');
  rh.append(el('div','student-summary-label',tr('名簿行数から学生数への照合','Reconcile roster rows to student count')),el('strong','student-summary-total',fmt(rc.total)),el('span','muted',tr(' 行（統合名簿）',' merged roster rows')));
  reconcile.append(rh);
+ const sp=rc.spareBreakdown;
  const rosterParts=[
   ['retained',tr('学生数に算入','Counted student records'),rc.students,tr('科目・クラス・学生証番号ごとに1行','One row per course, class and student ID')],
   ['extra-spare',tr('追加の予備TIN行','Additional spare TIN rows'),rc.extraSpare,tr('同じ学生の2行目以降','Extra rows for the same student')],
   ['extra-other',tr('その他の追加行','Other additional rows'),rc.extraOther,tr('同じ学生の非予備TIN追加行','Extra non-spare rows for the same student')],
-  ['blank-spare',tr('学生証番号なし（予備）','No student ID (spare)'),rc.blankSpare,tr('備考欄で予備TINと識別','Spare marker in remarks')],
+  ...(sp?[
+   ['blank-other',tr('予備TIN（使用者不明）','Spare TIN (user unidentified)'),sp.blank.unknown,tr('使用形跡あり・報告待ち','Test activity; user report pending')],
+   ['blank-spare',tr('予備TIN（未使用）','Spare TIN (no activity found)'),sp.blank.unused,tr('学生証番号なし・使用形跡なし','No student ID or test activity')],
+   ['extra-other',tr('予備TIN（要確認）','Spare TIN (review)'),sp.blank.review,tr('学生証番号なし・重複等','No student ID; duplicate or unclear status')]
+  ]:[['blank-spare',tr('予備TIN（学生証番号未記入）','Spare TIN (no student ID)'),rc.blankSpare,tr('受験結果処理で使用状況を確認','Run result processing to identify activity')]]),
   ['blank-other',tr('学生証番号なし（その他）','No student ID (other)'),rc.blankOther,tr('記入漏れ等は要確認','Review missing student details')]
  ];
  const rb=el('div','student-summary-bar');rb.setAttribute('role','img');rb.setAttribute('aria-label',rosterParts.map(p=>p[1]+': '+fmt(p[2])).join(' / '));
@@ -142,27 +147,37 @@ function renderResultSummary(){
  eq.append(el('span','student-operator','='),el('strong','',fmt(calculated)),el('span',ok?'reconcile-ok':'reconcile-error',ok?tr('✓ 学生数と一致','✓ Matches student total'):tr('不一致：学生別集計 '+fmt(count.total)+' 件','Mismatch: student report '+fmt(count.total))));
  reconcile.append(rb,rgrid,eq,el('p','muted',tr('同一学生に複数行ある場合、正規TIN等の非予備行を優先して1行を学生数に残します。予備TINしかない学生も1人として数えます（該当 '+fmt(rc.studentOnlySpare)+' 件）。学生証番号なしの行は、受験形跡があっても本人確認まで学生数に加えません。','One row is retained per student-course-class, preferring a non-spare row. Students with only spare rows are still counted ('+fmt(rc.studentOnlySpare)+'). Rows without an ID do not count until the student is identified.')));
  const spareCheck=el('div','roster-spare-check');
- spareCheck.append(el('strong','',tr('予備TINの内訳（名簿行数）','Spare TIN breakdown (roster rows)')+' '+fmt(rc.markedSpare)),el('span','',tr('＝ 学生証番号あり ',' = ID present ')+fmt(rc.registeredSpare)+tr(' ＋ 学生証番号なし ',' + ID missing ')+fmt(rc.blankSpare)));
- if(rc.spareBreakdown){
-  const sp=rc.spareBreakdown,table=el('table','spare-reconcile-table'),thead=table.createTHead(),head=thead.insertRow();
-  [tr('学生数への扱い','Treatment in student count'),tr('使用の形跡あり','Test activity'),tr('使用未確認・未使用','No activity confirmed'),tr('要確認','Review'),tr('行数合計','Rows')].forEach(x=>head.append(el('th','',x)));
+ spareCheck.append(el('strong','',tr('予備TINの内訳（名簿行数）','Spare TIN breakdown (roster rows)')+' '+fmt(rc.markedSpare)));
+ if(sp){
+  const categories=[
+   ['known','completed',tr('使用者確認済み','User identified'),tr('使用形跡あり・学生証番号あり','Activity and student ID')],
+   ['unknown','not-taken',tr('使用者不明','User unidentified'),tr('使用形跡あり・学生証番号なし','Activity but no student ID')],
+   ['unused','retained',tr('未使用','No activity found'),tr('使用形跡なし','No test activity in loaded results')],
+   ['review','incomplete',tr('要確認','Review'),tr('TIN重複・欠落・不明なStatus等','Duplicate/missing TIN or unclear status')]
+  ];
+  const cards=el('div','student-summary-parts spare-category-grid');
+  for(const [k,color,label,note] of categories){const card=el('div','student-part '+color),value=el('div','student-part-value');value.append(el('strong','',fmt(sp.total[k])),el('span','muted',rc.markedSpare?(100*sp.total[k]/rc.markedSpare).toFixed(1)+'%':'—'));card.append(el('div','student-part-label',label),value,el('small','',note));cards.append(card)}
+  spareCheck.append(cards);
+  const table=el('table','spare-reconcile-table'),thead=table.createTHead(),head=thead.insertRow();
+  [tr('学生数への扱い','Treatment in student count'),...categories.map(x=>x[2]),tr('行数合計','Rows')].forEach(x=>head.append(el('th','',x)));
   const rows=[
    [tr('学生数に算入（予備TINのみの学生）','Counted (student has only spare rows)'),sp.retained,'retained'],
    [tr('追加予備TIN行（学生数から除外）','Extra spare rows (deducted)'),sp.extra,'extra-spare'],
-   [tr('学生証番号なし（学生数から除外）','No student ID (deducted)'),sp.blank,'blank-spare'],
+   [tr('学生証番号未記入（学生数から除外）','No student ID (deducted)'),sp.blank,'blank-spare'],
    [tr('予備TIN行数合計','Total spare-marked rows'),sp.total,'total']
   ];
   const body=table.createTBody();
-  for(const [label,n,kind] of rows){const r=body.insertRow();r.className=kind==='total'?'spare-total':'';r.append(el('th','',label));for(const k of ['activity','noActivity','review','total']){const cell=r.insertCell();cell.textContent=fmt(n[k]);if(kind==='blank-spare'&&k==='activity'&&n[k]){cell.className='spare-unconfirmed';cell.title=tr('使用形跡あり・学生証番号未確認','Activity with no identified student ID')}}}
+  for(const [label,n,kind] of rows){const r=body.insertRow();r.className=kind==='total'?'spare-total':'';r.append(el('th','',label));for(const k of ['known','unknown','unused','review','total']){const cell=r.insertCell();cell.textContent=fmt(n[k]);if(k==='unknown'&&n[k])cell.className='spare-unconfirmed'}}
   const scroll=el('div','spare-reconcile-scroll');scroll.append(table);spareCheck.append(scroll);
-  const used=sp.total.activity,known=sp.retained.activity+sp.extra.activity,unconfirmed=sp.blank.activity,consistent=sp.total.total===rc.markedSpare&&sp.retained.total===rc.studentOnlySpare&&sp.extra.total===rc.extraSpare&&sp.blank.total===rc.blankSpare&&sp.total.activity+sp.total.noActivity+sp.total.review===rc.markedSpare;
+  const consistent=sp.total.total===rc.markedSpare&&sp.retained.total===rc.studentOnlySpare&&sp.extra.total===rc.extraSpare&&sp.blank.total===rc.blankSpare&&categories.reduce((sum,[k])=>sum+sp.total[k],0)===rc.markedSpare;
   const checks=el('div','spare-reconcile-equations');
-  const eq1=el('div','student-summary-equation');eq1.append(el('span','muted',tr('全予備TIN行：','All spare rows: ')),el('strong','',fmt(used)+' + '+fmt(sp.total.noActivity)+' + '+fmt(sp.total.review)+' = '+fmt(rc.markedSpare)),el('span',consistent?'reconcile-ok':'reconcile-error',consistent?tr('✓ 一致','✓ Matches'):tr('不一致','Mismatch')));
-  const eq2=el('div','student-summary-equation');eq2.append(el('span','muted',tr('使用の形跡あり：','Test activity: ')),el('strong','',fmt(known)+' + '+fmt(unconfirmed)+' = '+fmt(used)),el('span','muted',tr('（学生証番号あり ＋ 使用者未確認）',' (ID present + user unconfirmed)')));
-  const eq3=el('div','student-summary-equation');eq3.append(el('span','muted',tr('学生数から差し引く予備TIN行：','Spare rows deducted: ')),el('strong','',fmt(sp.extra.total)+' + '+fmt(sp.blank.total)+' = '+fmt(rc.extraSpare+rc.blankSpare)),el('span','muted',tr('（追加行 ＋ 学生証番号なし）',' (extra + no ID)')));
-  checks.append(eq1,eq2,eq3);spareCheck.append(checks);
-  spareCheck.append(el('small','',tr('使用の形跡あり：完了・得点・完了日時・開始中・Late Hangup等。Assignedのみ等は使用未確認。TIN欠落・重複・その他の不明なStatusは要確認に分類します。使用者未確認の行は本人確認まで学生数に加えません。','Activity: completion, score, completion date, started/in progress or Late Hangup. Assigned-only and similar statuses are unconfirmed. Missing or duplicate TINs and other unclear statuses go to review. Unidentified rows are not added to the student total.')));
- }else spareCheck.append(el('small','',tr('受験結果処理で使用状況を表示します。','Run test result processing to see activity status.')));
+  const eq1=el('div','student-summary-equation');eq1.append(el('span','muted',tr('全予備TIN行：','All spare rows: ')),el('strong','',categories.map(([k])=>fmt(sp.total[k])).join(' + ')+' = '+fmt(rc.markedSpare)),el('span',consistent?'reconcile-ok':'reconcile-error',consistent?tr('✓ 一致','✓ Matches'):tr('不一致','Mismatch')));
+  const eq2=el('div','student-summary-equation');eq2.append(el('span','muted',tr('使用の形跡あり：','Test activity: ')),el('strong','',fmt(sp.total.known)+' + '+fmt(sp.total.unknown)+' = '+fmt(sp.total.known+sp.total.unknown)),el('span','muted',tr('（使用者確認済み ＋ 使用者不明）',' (identified + unidentified)')));
+  const eq3=el('div','student-summary-equation');eq3.append(el('span','muted',tr('学生数から差し引く予備TIN行：','Spare rows deducted: ')),el('strong','',fmt(sp.extra.total)+' + '+fmt(sp.blank.total)+' = '+fmt(rc.extraSpare+rc.blankSpare)),el('span','muted',tr('（追加行 ＋ 学生証番号未記入）',' (extra + no ID)')));
+  const pending=el('div','spare-pending '+(sp.total.unknown?'reconcile-error':'reconcile-ok'),sp.total.unknown?tr('使用者不明：'+fmt(sp.total.unknown)+' 件 — 担当教員への確認が必要です（目標 0 件）。','Unidentified users: '+fmt(sp.total.unknown)+' — confirm with instructors (target: 0).'):tr('使用者不明：0 件','Unidentified users: 0'));
+  checks.append(eq1,eq2,eq3,pending);spareCheck.append(checks);
+  spareCheck.append(el('small','',tr('使用者確認済みは使用形跡があり、学生証番号が登録されている行です。未使用は読み込んだ結果に使用の形跡がないことを示し、未報告の結果までは判定できません。学生証番号が登録済みでも未使用の行は未使用に含みます。重複・欠落等は要確認です。','Identified means activity with a registered student ID. No activity found means no evidence in the loaded results, not proof of non-use. Registered rows without activity are included there. Duplicate or missing TINs and unclear statuses require review.')));
+ }else spareCheck.append(el('small','',tr('受験結果処理で4区分の使用状況を表示します。','Run test result processing to see the four activity categories.')));
  reconcile.append(spareCheck);
  const diagnostics=el('div','student-diagnostics'),label=el('div','student-diagnostics-label',tr('参考・確認用件数（学生数の照合式には加えない）','Reference and review counts (not added to student reconciliation)'));
  const items=[
