@@ -116,9 +116,12 @@ document.querySelectorAll('[name=sourceMode]').forEach(el=>el.onchange=()=>{$('r
 $('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true;raw=null;data=null;logs=[];$('msg').textContent=tr('読み込み中','Reading files');try{
  if(!window.XLSX)throw Error(tr('Excelライブラリを読み込めません。通信を確認してください','Excel library unavailable; check connection'));
  const merge=taskMode()==='merge';
- if(!$('roster').files.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
- if(!merge&&!$('result').files.length)throw Error(tr('Versant受験結果を選択してください','Select Versant test results'));
- const input=await readFiles([...$('roster').files],'roster'),base=merge?[]:input,extra=merge?input:[],results=merge?[]:await readFiles([...$('result').files],'result');
+ const rosterEl=$('roster'),resultEl=$('result');
+ if(!rosterEl||(!merge&&!resultEl))throw Error(tr('画面と処理プログラムのバージョンが一致していません。ページを再読み込みしてください。','The page and script versions do not match. Reload this page.'));
+ const rosterFiles=Array.from(rosterEl.files||[]),resultFiles=merge?[]:Array.from(resultEl.files||[]);
+ if(!rosterFiles.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
+ if(!merge&&!resultFiles.length)throw Error(tr('Versant受験結果を選択してください','Select Versant test results'));
+ const input=await readFiles(rosterFiles,'roster'),base=merge?[]:input,extra=merge?input:[],results=merge?[]:await readFiles(resultFiles,'result');
  if(!base.length&&!extra.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
  raw={base,extra,results,hasResults:!merge};rerun();tab=raw.hasResults?'students':'roster';$('mode').value=merge?'roster':'all';$('mode').onchange();setup();$('msg').textContent=tr('処理完了','Complete');
  }catch(e){$('msg').textContent=e.message;raw=null;data=null}finally{b.disabled=false}};
