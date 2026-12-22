@@ -80,7 +80,7 @@ function renderHeatLegend(mode,contrast){
  $('heatWeakWrap').hidden=mode!=='diff';
 }
 const radarSelected=new Set();let radarInitialized=false,radarGroupSignature='';
-const radarStyles=[['#0057B8','none','circle'],['#B83D00','9 5','square'],['#008653','2 5','diamond'],['#7526A2','12 4 3 4','triangle'],['#202020','6 3','cross'],['#B00058','14 6','hexagon']];
+const radarStyles=[['#2166AC','none','circle'],['#C05B2D','none','circle'],['#23816B','none','circle'],['#8654A2','none','circle'],['#A52B53','none','circle'],['#374151','none','circle']];
 function radarModeLabel(mode){return mode==='iqr15'?tr('外れ値除外（1.5 × IQR）','Exclude outliers (1.5 × IQR)'):mode==='iqr3'?tr('極端な外れ値除外（3 × IQR）','Exclude extreme outliers (3 × IQR)'):tr('全件','Include all')}
 function radarReference(a){const delivery=$('statDelivery').value;return analysisRecords(data,a.mode).filter(r=>!delivery||s(r.delivery)===delivery)}
 function radarData(series,reference,mode){
@@ -90,7 +90,7 @@ function radarData(series,reference,mode){
  })}));
  return {lines,rules,mode,scale:profileScale(reference)};
 }
-function radarMark(x,y,style,size=5){
+function radarMark(x,y,style,size=3){
  const [c,,shape]=style,attrs={stroke:c,'stroke-width':2,fill:'#fff'};
  if(shape==='square')return svgNode('rect',{...attrs,x:x-size,y:y-size,width:2*size,height:2*size});
  if(shape==='diamond')return svgNode('polygon',{...attrs,points:[[x,y-size-1],[x+size+1,y],[x,y+size+1],[x-size-1,y]].map(p=>p.join(',')).join(' ')});
@@ -104,10 +104,10 @@ function drawRadar(r,title){
  const {min,max}=r.scale,point=(i,v)=>[cx+R*(v-min)/(max-min)*Math.sin(i*Math.PI*2/5),cy-R*(v-min)/(max-min)*Math.cos(i*Math.PI*2/5)],path=vs=>vs.map((v,i)=>point(i,v).join(',')).join(' ');
  for(let j=1;j<=4;j++){const v=min+(max-min)*j/4;svg.append(svgNode('polygon',{points:path(Array(5).fill(v)),fill:'none',stroke:'#cbd5df'}),svgNode('text',{x:cx+5,y:point(0,v)[1]+13,fill:'#526779'},pFmt(v)))}
  skills.forEach(([,label],i)=>{const [x,y]=point(i,max),a=Math.sin(i*Math.PI*2/5),b=Math.cos(i*Math.PI*2/5);svg.append(svgNode('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#cbd5df'}),svgNode('text',{x:x+18*a,y:y-18*b+4,'text-anchor':a>.2?'start':a<-.2?'end':'middle',fill:'#18344d','font-weight':600},label))});
- r.lines.forEach((g,i)=>{const style=radarStyles[i],vs=g.stats.map(s=>s.mean);if(vs.every(v=>v!==null))svg.append(svgNode('polygon',{points:path(vs),fill:'none',stroke:style[0],'stroke-width':3,'stroke-dasharray':style[1],'stroke-linejoin':'round'}));});
+ r.lines.forEach((g,i)=>{const style=radarStyles[i],vs=g.stats.map(s=>s.mean);if(vs.every(v=>v!==null))svg.append(svgNode('polygon',{points:path(vs),fill:'none',stroke:style[0],'stroke-width':2.2,'stroke-dasharray':style[1],'stroke-linejoin':'round'}));});
  r.lines.forEach((g,i)=>{const style=radarStyles[i];g.stats.forEach((s,j)=>{if(s.mean===null)return;const [x,y]=point(j,s.mean),dot=radarMark(x,y,style);dot.append(svgNode('title',{},g.name+' / '+s.label+': '+pFmt(s.mean)+' (n='+s.n+'/'+s.before+', '+tr('除外','removed')+'='+s.removed+')'));svg.append(dot)});
  const lx=25+(i%2)*420,ly=425+Math.floor(i/2)*30;
- svg.append(svgNode('line',{x1:lx,x2:lx+35,y1:ly,y2:ly,stroke:style[0],'stroke-width':3,'stroke-dasharray':style[1]}),radarMark(lx+17.5,ly,style,4));
+ svg.append(svgNode('line',{x1:lx,x2:lx+35,y1:ly,y2:ly,stroke:style[0],'stroke-width':2.2,'stroke-dasharray':style[1]}),radarMark(lx+17.5,ly,style,3));
  const txt=svgNode('text',{x:lx+44,y:ly+4,fill:'#18344d','font-weight':600},g.name.length>30?g.name.slice(0,29)+'…':g.name);txt.append(svgNode('title',{},g.name));svg.append(txt);
  });return svg;
 }
