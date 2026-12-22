@@ -232,7 +232,7 @@ function updateAnalysisSection(){
  $('statMetricWrap').hidden=v!=='distribution';renderAnalysis();
 }
 $('analysisSection').onchange=updateAnalysisSection;
-for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin','heatMode','profileDrill','scatterX','scatterY','profileTarget','benchClass','benchClassTop','benchFacultyTop'])$(id).onchange=renderAnalysis;
-for(const [id,chart] of [['profileBarsExport','profileBars'],['profileGapExport','profileGap'],['profileRadarExport','profileRadar'],['profileBoxesExport','profileBoxes'],['profileScatterExport','profileScatter'],['profileTargetExport','profileTargetPlot'],['benchRadarExport','benchRadar'],['benchGapExport','benchGap']])$(id).onclick=()=>exportChart(chart);
+for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin','heatMode','profileDrill','scatterX','scatterY','profileTarget','benchClass','benchPercent','benchQuantile','benchCorrGroup','benchCorrX','benchCorrY'])$(id).onchange=renderAnalysis;
+for(const [id,chart] of [['profileBarsExport','profileBars'],['profileGapExport','profileGap'],['profileRadarExport','profileRadar'],['profileBoxesExport','profileBoxes'],['profileScatterExport','profileScatter'],['profileTargetExport','profileTargetPlot'],['benchRadarExport','benchRadar'],['benchGapExport','benchGap'],['benchQuartileExport','benchQuartile']])$(id).onclick=()=>exportChart(chart);
 $('statExport').onclick=exportAnalysis;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
 localize();
