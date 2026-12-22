@@ -1,0 +1,110 @@
+/* Skill profiles and exploratory comparisons. */
+const skills=metrics.filter(([k])=>k!=='overall');
+const pFmt=v=>v==null?'—':Number(v.toFixed(2)).toString();
+const pRound=v=>v==null?'':Math.round(v*10000)/10000;
+const pValue=(r,k)=>score(r[k]);
+const pGroup=(r,g)=> (g==='class'?groupName(r):g==='course'?r.course:g==='teacher'?r.teacher:g==='delivery'?r.delivery:tr('全体','Overall'))||tr('不明','Unknown');
+function profileStats(records,target){
+ return skills.map(([k,label])=>{
+  const vals=records.map(r=>pValue(r,k)).filter(v=>v!==null),d=describe(vals);
+  const gaps=records.flatMap(r=>{const x=pValue(r,k),y=pValue(r,'overall');return x===null||y===null?[]:[x-y]});
+  return {k,label,...d,missing:records.length-d.n,gap:describe(gaps).mean,gapN:gaps.length,below:vals.filter(v=>v<target).length,rate:d.n?vals.filter(v=>v<target).length/d.n*100:null};
+ });
+}
+function profileGroups(a,target){
+ const m=new Map();a.records.forEach(r=>add(m,pGroup(r,a.grouping),r));
+ return [...m].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([name,rs])=>({name,rs,stats:profileStats(rs,target)}));
+}
+function paired(records,k,l){
+ const pts=records.flatMap(r=>{const x=pValue(r,k),y=pValue(r,l);return x===null||y===null?[]:[[x,y]]});
+ const n=pts.length;if(n<2)return {n,r:null,pts};
+ const mx=pts.reduce((s,p)=>s+p[0],0)/n,my=pts.reduce((s,p)=>s+p[1],0)/n;
+ let xx=0,yy=0,xy=0;for(const [x,y] of pts){xx+=(x-mx)**2;yy+=(y-my)**2;xy+=(x-mx)*(y-my)}
+ return {n,r:xx&&yy?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null,pts};
+}
+function profileScale(records){
+ let min=10,max=90,out=0;
+ for(const r of records)for(const [k] of metrics){const v=pValue(r,k);if(v===null)continue;if(v<10||v>90)out++;min=Math.min(min,v);max=Math.max(max,v)}
+ return {min:Math.floor(min/10)*10,max:Math.ceil(max/10)*10,out};
+}
+function profileContext(a){
+ const target=Number($('profileTarget').value),validTarget=$('profileTarget').value!==''&&Number.isFinite(target)&&target>=10&&target<=90;
+ const delivery=$('statDelivery').value;
+ const baseline=analysisRecords(data,a.mode).filter(r=>!delivery||s(r.delivery)===delivery);
+ const t=validTarget?target:null;
+ const stats=profileStats(a.records,t??-Infinity),groups=profileGroups(a,t??-Infinity),base=profileStats(baseline,t??-Infinity);
+ return {a,target:t,stats,groups,base,scale:profileScale(a.records)};
+}
+function pTable(id,headers,rows,style){
+ const table=$(id);table.replaceChildren();const head=table.createTHead().insertRow();headers.forEach(h=>{const th=document.createElement('th');th.textContent=h;head.append(th)});
+ const body=table.createTBody();rows.forEach((row,i)=>{const tr=body.insertRow();row.forEach((v,j)=>{const td=tr.insertCell();td.textContent=v??'—';if(style)style(td,i,j)})});
+}
+function pBar(stats,field,scale,title){
+ const w=780,h=stats.length*42+68,svg=graphBase(w,h,title),left=210,right=85;
+ const vals=stats.map(s=>s[field]).filter(v=>v!==null);
+ const isGap=field==='gap',isRate=field==='rate',min=isGap?-Math.max(5,...vals.map(Math.abs)):isRate?0:scale.min,max=isGap?-min:isRate?100:scale.max,x=v=>left+(v-min)/(max-min)*(w-left-right);
+ const start=isGap?0:min;
+ for(let i=0;i<=4;i++){const v=min+(max-min)*i/4;svg.append(svgNode('line',{x1:x(v),x2:x(v),y1:34,y2:h-29,stroke:'#e1e8ed'}),svgNode('text',{x:x(v),y:h-12,'text-anchor':'middle',fill:'#526779'},pFmt(v)))}
+ stats.forEach((r,i)=>{const y=50+i*42,v=r[field];svg.append(svgNode('text',{x:left-10,y:y+4,'text-anchor':'end',fill:'#18344d'},r.label));if(v===null){svg.append(svgNode('text',{x:left+8,y:y+4},'—'));return}
+  const color=isGap?(v<0?'#c46b42':'#398c84'):isRate?'#c46b42':'#528eaf';
+  svg.append(svgNode('rect',{x:Math.min(x(start),x(v)),y:y-10,width:Math.max(1,Math.abs(x(v)-x(start))),height:20,rx:2,fill:color}),svgNode('text',{x:x(v)+(isGap&&v<0?-6:6),y:y+4,'text-anchor':isGap&&v<0?'end':'start',fill:'#18344d'},(isGap&&v>0?'+':'')+pFmt(v)+(isRate?'%':'')+' (n='+ (isGap?r.gapN:r.n)+')'));
+ });return svg;
+}
+function pHeatColor(td,v,mode){
+ if(v==null){td.style.background='#e5e7eb';td.style.color='#555';return}
+ const t=mode==='diff'?Math.max(-1,Math.min(1,v/15)):Math.max(-1,Math.min(1,(v-50)/40));
+ const a=t<0?[190,78,55]:[24,120,111],b=[248,245,229],f=Math.abs(t);
+ td.style.background='rgb('+b.map((x,i)=>Math.round(x+(a[i]-x)*f)).join(',')+')';td.style.color=f>.73?'#fff':'#24313a';td.style.textAlign='center';
+}
+const radarSelected=new Set();let radarInitialized=false;
+function pRadar(ctx){
+ const w=660,h=425,cx=330,cy=210,R=135,svg=graphBase(w,h,tr('技能プロフィール','Skill profile')),palette=['#247b9e','#d17b39','#27877b','#8a64b0','#b05266','#527344'];
+ const {min,max}=ctx.scale,point=(i,v)=>[cx+R*(v-min)/(max-min)*Math.sin(i*Math.PI*2/5),cy-R*(v-min)/(max-min)*Math.cos(i*Math.PI*2/5)];
+ const path=vs=>vs.map((v,i)=>point(i,v).join(',')).join(' ');
+ for(let j=1;j<=4;j++){const v=min+(max-min)*j/4;svg.append(svgNode('polygon',{points:path(Array(5).fill(v)),fill:'none',stroke:'#d4dfe7'}),svgNode('text',{x:cx+4,y:point(0,v)[1]+11,fill:'#637789'},pFmt(v)))}
+ skills.forEach(([k,label],i)=>{const [x,y]=point(i,max);svg.append(svgNode('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#d4dfe7'}));const a=Math.sin(i*Math.PI*2/5),b=Math.cos(i*Math.PI*2/5);svg.append(svgNode('text',{x:x+15*a,y:y-15*b+4,'text-anchor':a>.2?'start':a<-.2?'end':'middle',fill:'#18344d'},label))});
+ const selected=ctx.groups.filter(g=>radarSelected.has(g.name)).slice(0,6);
+ const lines=selected.length?selected:[{name:tr('選択対象全体','Selected total'),stats:ctx.stats}];
+ lines.forEach((g,i)=>{const c=palette[i],vs=g.stats.map(r=>r.mean);
+  if(vs.every(v=>v!==null))svg.append(svgNode('polygon',{points:path(vs),fill:c,'fill-opacity':.09,stroke:c,'stroke-width':2}));
+  vs.forEach((v,j)=>{if(v===null)return;const [x,y]=point(j,v),dot=svgNode('circle',{cx:x,cy:y,r:3.5,fill:c});dot.append(svgNode('title',{},g.name+' / '+skills[j][1]+': '+pFmt(v)+' (n='+g.stats[j].n+')'));svg.append(dot)});
+  const lx=20+(i%3)*215,ly=380+Math.floor(i/3)*18;svg.append(svgNode('rect',{x:lx,y:ly-8,width:10,height:10,fill:c}),svgNode('text',{x:lx+15,y:ly+1,fill:'#18344d'},g.name.length>22?g.name.slice(0,21)+'…':g.name));
+ });return svg;
+}
+function pScatter(records,k,l,scale){
+ const p=paired(records,k,l),w=660,h=350,svg=graphBase(w,h,metrics.find(x=>x[0]===k)[1]+' × '+metrics.find(x=>x[0]===l)[1]),left=55,right=25,top=40,bottom=55;
+ const x=v=>left+(v-scale.min)/(scale.max-scale.min)*(w-left-right),y=v=>h-bottom-(v-scale.min)/(scale.max-scale.min)*(h-top-bottom);
+ for(let i=0;i<=4;i++){const v=scale.min+(scale.max-scale.min)*i/4;svg.append(svgNode('line',{x1:x(v),x2:x(v),y1:top,y2:h-bottom,stroke:'#e2e8ef'}),svgNode('line',{x1:left,x2:w-right,y1:y(v),y2:y(v),stroke:'#e2e8ef'}),svgNode('text',{x:x(v),y:h-bottom+18,'text-anchor':'middle'},pFmt(v)),svgNode('text',{x:left-8,y:y(v)+4,'text-anchor':'end'},pFmt(v)))}
+ const counts=new Map();p.pts.forEach(([a,b])=>{const k=JSON.stringify([a,b]);counts.set(k,(counts.get(k)||0)+1)});
+ for(const [key,n] of counts){const [a,b]=JSON.parse(key),dot=svgNode('circle',{cx:x(a),cy:y(b),r:Math.min(11,2.6+Math.sqrt(n)),fill:'#287e9c','fill-opacity':.48});dot.append(svgNode('title',{},a+', '+b+' (n='+n+')'));svg.append(dot)}
+ svg.append(svgNode('text',{x:70,y:34,fill:'#18344d'},'Pearson r = '+pFmt(p.r)+' / n = '+p.n));return svg;
+}
+function renderProfiles(a){
+ const ctx=profileContext(a),{stats,groups,base,scale,target}=ctx;
+ $('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。図の軸を拡張しています。元データと尺度を確認してください。','There are '+scale.out+' scores outside 10–90. Axes expanded; verify source scales.'):tr('得点軸は10〜90。Fluency・Pronunciationは元データの値を表示（尺度要確認）。','Score axes: 10–90. Fluency and Pronunciation use source values; verify their scale.');
+ $('profileBars').replaceChildren(pBar(stats,'mean',scale,tr('技能別平均','Skill means')));
+ $('profileGap').replaceChildren(pBar(stats,'gap',scale,tr('技能 − Overall（同一受験内）','Skill − Overall (paired)')));
+ $('profileTargetPlot').replaceChildren(pBar(target===null?stats.map(r=>({...r,rate:null})):stats,'rate',scale,tr('目標点未達率','Below target (%)')));
+ pTable('profileTable',['Skill','N',tr('欠損','Missing'),tr('平均','Mean'),tr('SD','SD'),tr('中央値','Median'),tr('Overallとの差','Gap vs Overall'),tr('ペアN','Paired N'),tr('未達率','Below target')],stats.map(r=>[r.label,r.n,r.missing,pFmt(r.mean),pFmt(r.sd),pFmt(r.median),pFmt(r.gap),r.gapN,target===null||r.rate===null?'—':pFmt(r.rate)+'%']));
+ const mode=$('heatMode').value,heat=groups.map(g=>g.stats.map((r,i)=>mode==='diff'?(r.mean===null||base[i].mean===null?null:r.mean-base[i].mean):r.mean));
+ pTable('profileHeat',[tr('グループ','Group'),...skills.map(x=>x[1])],groups.map((g,i)=>[g.name,...heat[i].map(pFmt)]),(td,i,j)=>{if(j){const r=groups[i].stats[j-1];pHeatColor(td,heat[i][j-1],mode);td.title='n='+r.n+' / '+tr('全体平均','Reference mean')+'='+pFmt(base[j-1].mean)}else{td.style.cursor='pointer';td.tabIndex=0;td.onclick=()=>{$('profileDrill').value=groups[i].name;renderProfiles(a)};td.onkeydown=e=>{if(e.key==='Enter')td.click()}}});
+ const valid=new Set(groups.map(g=>g.name));for(const name of radarSelected)if(!valid.has(name))radarSelected.delete(name);
+ if(!radarInitialized){groups.slice(0,3).forEach(g=>radarSelected.add(g.name));radarInitialized=groups.length>0}
+ const choices=$('radarChoices');choices.replaceChildren();groups.forEach(g=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=radarSelected.has(g.name);c.disabled=!c.checked&&radarSelected.size>=6;c.onchange=()=>{if(c.checked)radarSelected.add(g.name);else radarSelected.delete(g.name);renderProfiles(a)};l.append(c,document.createTextNode(g.name));choices.append(l)});
+ $('profileRadar').replaceChildren(pRadar(ctx));
+ options($('profileDrill'),groups.map(g=>[g.name,g.name]),true);
+ const g=groups.find(g=>g.name===$('profileDrill').value),rs=g?g.rs:a.records;
+ $('profileBoxes').replaceChildren(drawBoxplot({groups:skills.map(([k,label])=>({name:label,...describe(rs.map(r=>pValue(r,k)).filter(v=>v!==null))}))},g?g.name:tr('選択対象全体','Selected total')));
+ const corr=metrics.map(([k])=>metrics.map(([l])=>paired(a.records,k,l)));
+ pTable('profileCorr',['Pearson r',...metrics.map(x=>x[1])],metrics.map(([,label],i)=>[label,...corr[i].map(p=>pFmt(p.r)+' (n='+p.n+')')]),(td,i,j)=>{if(j){const v=corr[i][j-1].r;pHeatColor(td,v===null?null:v*15,'diff')}});
+ $('profileScatter').replaceChildren(pScatter(a.records,$('scatterX').value,$('scatterY').value,scale));
+}
+function appendProfileExport(wb,a){
+ const ctx=profileContext(a),{stats,groups,base,target}=ctx;
+ const rows=[['Group','Skill','N','Missing','Mean','Sample SD','Median','Gap vs Overall','Paired N','Reference mean','Difference from reference','Target','Below target N','Below target %']];
+ const addRows=(name,rs)=>rs.forEach((r,i)=>rows.push([name,r.label,r.n,r.missing,pRound(r.mean),pRound(r.sd),pRound(r.median),pRound(r.gap),r.gapN,pRound(base[i].mean),r.mean===null||base[i].mean===null?'':pRound(r.mean-base[i].mean),target??'',target===null?'':r.below,target===null?'':pRound(r.rate)]));
+ addRows(tr('選択対象全体','Selected total'),stats);groups.forEach(g=>addRows(g.name,g.stats));
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Skill profiles');
+ const cr=[['Skill X','Skill Y','Pearson r','Paired N']];metrics.forEach(([k,x])=>metrics.forEach(([l,y])=>{const p=paired(a.records,k,l);cr.push([x,y,pRound(p.r),p.n])}));
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(cr),'Correlations');
+}
