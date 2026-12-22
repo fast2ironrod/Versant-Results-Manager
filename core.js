@@ -111,3 +111,22 @@ function studentCountBreakdown(students){
  const total=students.length,completed=students.filter(r=>r.count>0).length,incomplete=students.filter(r=>!(r.count>0)&&r.hasMatchedResult).length,notTaken=students.filter(r=>!(r.count>0)&&!r.hasMatchedResult).length;
  return {total,completed,incomplete,notTaken};
 }
+
+// Reconcile physical merged-roster rows with the student-course-class aggregation.
+// One row per student group is retained, preferring a non-spare row when present.
+function rosterCountBreakdown(roster){
+ const m=new Map();let blankSpare=0,blankOther=0,registeredSpare=0,extraSpare=0,extraOther=0,studentOnlySpare=0;
+ for(const r of roster){
+  const spare=isSpareTIN(r);
+  if(!r.id){if(spare)blankSpare++;else blankOther++;continue}
+  if(spare)registeredSpare++;
+  add(m,JSON.stringify([group(r),r.id]),r);
+ }
+ for(const rs of m.values()){
+  const regular=rs.filter(r=>!isSpareTIN(r)).length,spare=rs.length-regular;
+  if(regular){extraOther+=regular-1;extraSpare+=spare}
+  else{studentOnlySpare++;extraSpare+=spare-1}
+ }
+ const students=m.size,blank=blankSpare+blankOther,extra=extraSpare+extraOther,total=roster.length;
+ return {total,students,extraSpare,extraOther,blankSpare,blankOther,blank,extra,registeredRows:total-blank,registeredSpare,markedSpare:registeredSpare+blankSpare,studentOnlySpare};
+}
