@@ -77,3 +77,35 @@ function calculate(roster,results,issues,hasResults,gradeSettings={matched:10,un
  });
  return {rows,students,issues,roster,hasResults,unknown,allResults};
 }
+
+// Only an original, pre-assignment roster can establish spare-TIN identity.
+function spareTINUsers(original,roster,results,issues){
+ const origins=new Map(),current=new Map(),hits=new Map(),out=[];
+ for(const r of original||[])if(r.tin)add(origins,r.tin,r);
+ for(const r of roster)if(r.tin)add(current,r.tin,r);
+ for(const r of results)if(r.tin)add(hits,r.tin,r);
+ const used=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress|late[ _-]*hang[ _-]*up)$/i.test(key(r.status));
+ const idle=r=>/^(assigned|not started|unused|未受験|未開始|割当済み)$/i.test(key(r.status))||!s(r.status);
+ const flag=(r,detail)=>issues.push({...r,type:tr('予備TIN照合要確認','Check spare TIN matching'),detail});
+ for(const [tin,os] of origins){
+  if(!os.some(r=>!s(r.id)&&!s(r.name)))continue;
+  const cs=current.get(tin)||[],rs=hits.get(tin)||[],o=os[0],r=cs.length===1?cs[0]:null,hit=rs.length===1?rs[0]:null;
+  const evidence=rs.some(used),otherStatus=rs.some(x=>!idle(x)),assigned=cs.some(x=>s(x.id)||s(x.name));
+  const duplicate=os.length!==1||cs.length>1||rs.length>1;
+  if(!assigned&&!evidence&&!otherStatus&&!duplicate)continue;
+  const conflict=!!r&&['course','cls','teacher'].some(k=>s(o[k])&&s(r[k])&&key(o[k])!==key(r[k])&&!(k==='cls'&&(o.inferred||r.inferred)));
+  const notes=[];
+  if(duplicate)notes.push(tr('元名簿・記入済み名簿・受験結果のTIN重複','Duplicate TIN in original, returned roster or results')+' ('+os.length+'/'+cs.length+'/'+rs.length+')');
+  if(conflict)notes.push(tr('元名簿と所属情報が異なる','Original and returned roster group details differ'));
+  if(!r&&cs.length===0)notes.push(tr('記入済み名簿にTINなし','TIN absent from returned roster'));
+  if(!r?.id)notes.push(tr('学生証番号未確認','Student ID unconfirmed'));
+  if(r?.id&&!r.name)notes.push(tr('氏名未確認','Name unconfirmed'));
+  const verified=os.length===1&&!s(o.id)&&!s(o.name)&&cs.length<=1&&!conflict;
+  const state=!verified||duplicate?tr('要確認','Review'):evidence?tr('使用の形跡あり','Test activity'):otherStatus?tr('Status要確認','Check status'):assigned?tr('割当済・使用未確認','Assigned; use unconfirmed'):tr('未確認','Unconfirmed');
+  const person=verified&&r&&cs.length===1?r:null;
+  const item={course:person?.course||o.course,cls:person?.cls||o.cls,teacher:person?.teacher||o.teacher,tin,id:person?.id||'',name:person?.name||'',state,originalSource:o.source||'',source:person?.source||'',...resultValues(rs.length===1?hit:null),status:rs.length>1?tr('結果重複','Duplicate results'):hit?.status||'',flags:notes.join(' / '),used:verified&&evidence&&!duplicate};
+  out.push(item);
+  if(notes.length)flag(item,notes.join(' / '));
+ }
+ return out.sort((a,b)=>groupName(a).localeCompare(groupName(b),'ja',{numeric:true})||s(a.id).localeCompare(s(b.id),'ja',{numeric:true})||s(a.tin).localeCompare(s(b.tin)));
+}
