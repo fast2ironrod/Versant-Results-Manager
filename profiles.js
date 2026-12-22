@@ -16,7 +16,7 @@ function profileZ(stats,base){
 }
 function profileGroups(a,target){
  const m=new Map();a.records.forEach(r=>add(m,pGroup(r,a.grouping),r));
- return [...m].sort((x,y)=>cmCompare(x[0],y[0],a.grouping)).map(([name,rs])=>({name,rs,stats:profileStats(rs,target)}));
+ return [...m].sort((x,y)=>cmCompare(x[0],y[0],a.grouping,x[1][0],y[1][0])).map(([name,rs])=>({name,rs,stats:profileStats(rs,target)}));
 }
 function paired(records,k,l){
  const pts=records.flatMap(r=>{const x=pValue(r,k),y=pValue(r,l);return x===null||y===null?[]:[[x,y]]});
