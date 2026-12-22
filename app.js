@@ -1,0 +1,115 @@
+
+let lang='ja', data=null, raw=null, tab='students', logs=[];
+const tr=(ja,en)=>lang==='ja'?ja:en, $=id=>document.getElementById(id);
+const aliases={no:['No.','No'],tin:['TIN(Test Identification Number)','Test Identification Number','TIN'],course:['開設科目名称','科目名','科目','Course','Course Name'],cls:['授業クラス','クラス','Class'],teacher:['成績担当教員_氏名','担当教員','教員名','Teacher','Instructor'],id:['学生証番号','学籍番号','学生番号','Student ID','Student Number'],name:['学生_氏名','学生氏名','氏名','Student Name','Name'],note:['備考','Notes','Remarks'],status:['Status'],date:['Completion Date'],overall:['Overall']};
+const col=(row,k)=>row.findIndex(v=>aliases[k].some(a=>h(a)===h(v)));
+async function readFiles(files,kind){
+ const out=[];
+ for(const f of files){
+  const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
+  let count=0,found=0;
+  for(const sh of wb.SheetNames){
+   const ws=wb.Sheets[sh];if(!ws['!ref'])continue;
+   const range=XLSX.utils.decode_range(ws['!ref']);
+   const a=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,blankrows:true,range:{s:{r:0,c:0},e:range.e}});
+   const needed=kind==='result'?['tin','status','overall']:['tin','id','name'];
+   const indices=kind==='result'?[5,...Array.from({length:Math.min(50,a.length)},(_,i)=>i).filter(i=>i!==5)]:Array.from({length:Math.min(50,a.length)},(_,i)=>i);
+   const row=indices.find(i=>a[i]&&needed.every(k=>col(a[i],k)>=0));
+   if(row===undefined){logs.push({f:f.name,sh,skip:true});continue}
+   found++;
+   const ks=kind==='result'?['tin','status','date','overall']:fields;
+   const cols=Object.fromEntries(ks.map(k=>[k,col(a[row],k)])),start=out.length;
+   for(let i=row+1;i<a.length;i++){
+    const r={source:f.name+' / '+sh+' / '+(i+1)};
+    for(const k of ks){
+     const j=cols[k],cell=j<0?null:ws[XLSX.utils.encode_cell({r:i,c:j})];
+     let v=j<0?'':a[i]?.[j]??'';
+     if(k==='tin'||k==='id'){if(cell?.t==='n'&&/^0\d+$/.test(s(cell.w)))v=cell.w;r[k]=key(v)}
+     else if(k==='date')r[k]=cell?.w&&typeof v==='number'&&/[\/:-]/.test(cell.w)?cell.w:v;
+     else r[k]=k==='overall'?v:s(v);
+    }
+    if(kind==='result'?![r.tin,r.status,r.overall,r.date].some(v=>s(v)!==''):![r.tin,r.id,r.name].some(Boolean))continue;
+    if(kind!=='result'&&!r.cls){r.cls=wb.SheetNames.length===1&&files.length>1?f.name.replace(/\.[^.]+$/,''):sh;r.inferred=true}
+    out.push(r);
+   }
+   count+=out.length-start;logs.push({f:f.name,sh,row:row+1,count:out.length-start});
+  }
+  if(!found)throw Error(f.name+': '+tr('必要なヘッダーが見つかりません','Required headers not found'));
+  if(!count)logs.push({f:f.name,sh:'',empty:true});
+ }
+ return out;
+}
+function rerun(){
+ const issues=[];const roster=mergeRoster(raw.base,raw.extra,issues);
+ data=calculate(roster,raw.results,issues,raw.hasResults);
+ const m=new Map();data.students.forEach(r=>add(m,group(r),r));
+ data.classes=[...m.values()].map(rs=>{const points=rs.map(r=>r.latest).filter(x=>x!==null);return {course:rs[0].course,cls:rs[0].cls,total:rs.length,done:rs.filter(r=>r.count>0).length,avg:points.length?Math.round(points.reduce((a,b)=>a+b,0)/points.length*10)/10:null}});
+}
+const rh=()=>lang==='ja'?['No.','TIN(Test Identification Number)','開設科目名称','授業クラス','成績担当教員_氏名','学生証番号','学生_氏名','備考']:['No.','TIN(Test Identification Number)','Course','Class','Teacher','Student ID','Student Name','Notes'];
+const rosterRow=r=>fields.map(k=>r[k]??'');
+function schema(t){
+ if(t==='roster')return [rh(),rosterRow];
+ if(t==='rows')return [[...rh(),'Status','Completion Date','Overall',tr('確認事項','Review notes'),tr('出典','Source')],r=>[...rosterRow(r),r.status,r.date,r.overall??'',r.flags,r.source]];
+ if(t==='issues')return [[tr('確認事項','Issue'),'TIN',tr('学生証番号','Student ID'),tr('氏名','Name'),tr('科目','Course'),tr('クラス','Class'),tr('詳細','Details'),tr('出典','Source')],r=>[r.type,r.tin,r.id,r.name,r.course,r.cls,r.detail,r.source]];
+ if(t==='classes')return [[tr('科目','Course'),tr('クラス','Class'),tr('学生数','Students'),tr('受験済','Completed'),tr('未完了・要確認','Incomplete / review'),tr('受験率','Completion rate'),tr('最新点平均','Mean latest score')],r=>[r.course,r.cls,r.total,data.hasResults?r.done:'',data.hasResults?r.total-r.done:'',data.hasResults&&r.total?Math.round(r.done/r.total*1000)/10+'%':'',r.avg??'']];
+ const n=Math.max(0,...data.students.map(r=>r.attempts.length));
+ return [[...rh().slice(2,7),tr('TIN一覧','TINs'),tr('受験回数','Completed attempts'),'Status',...Array.from({length:n},(_,i)=>tr((i+1)+'回目 Overall','Attempt '+(i+1)+' Overall')),tr('最新Overall','Latest Overall'),tr('最高Overall','Best Overall'),tr('TIN別Status','Status by TIN'),tr('確認事項','Review notes')],r=>[r.course,r.cls,r.teacher,r.id,r.name,r.tins,data.hasResults?r.count:'',r.status,...Array.from({length:n},(_,i)=>r.orderKnown?r.attempts[i]?.overall??'':''),r.latest??'',r.best??'',r.statuses,r.flags]];
+}
+const names={students:['学生別集計','Students'],rows:['TIN別一覧','TIN results'],roster:['統合名簿','Merged roster'],issues:['要確認一覧','Review'],classes:['クラス別集計','Class summary']};
+function options(el,items,all){const prev=el.value;el.replaceChildren();if(all)el.add(new Option(tr('すべて','All'),''));for(const [v,t] of items)el.add(new Option(t,v));if([...el.options].some(o=>o.value===prev))el.value=prev}
+function setup(){
+ const groups=new Map();data.roster.forEach(r=>groups.set(group(r),groupName(r)));
+ const items=[...groups].sort((a,b)=>a[1].localeCompare(b[1],'ja'));
+ options($('filter'),items,true);options($('classOut'),items,false);
+ options($('teacher'),[...new Set(data.roster.map(r=>r.teacher).filter(Boolean))].sort().map(x=>[x,x]),true);
+ $('out').hidden=false;render();
+}
+function render(){
+ if(!data)return;
+ const stats=[[tr('名簿行','Roster rows'),data.roster.length],[tr('学生数（科目・クラス別）','Student-class records'),data.students.length],[tr('受験済','Completed'),data.hasResults?data.students.filter(r=>r.count>0).length:'—'],[tr('未完了・要確認','Incomplete / review'),data.hasResults?data.students.filter(r=>!r.count).length:'—'],[tr('要確認','Review items'),data.issues.length]];
+ $('stats').replaceChildren(...stats.map(([k,v])=>{const d=document.createElement('div');d.className='stat';const b=document.createElement('b');b.textContent=v;d.append(b,document.createTextNode(k));return d}));
+ document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])});
+ const [headers,row]=schema(tab),q=key($('search').value).toLowerCase(),g=$('filter').value,t=$('teacher').value;
+ const subset=data[tab].filter(r=>(!g||group(r)===g)&&(!t||tab==='classes'||s(r.teacher).split(' / ').includes(t))&&(!q||row(r).some(x=>key(x).toLowerCase().includes(q)))&&(!($('incomplete').checked&&tab==='students'&&data.hasResults)||!r.count||!!r.flags));
+ const table=$('table');table.replaceChildren();
+ const hd=table.createTHead().insertRow();headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hd.append(th)});
+ const body=table.createTBody();for(const r of subset){const line=body.insertRow();if(r.flags&& !r.flags.startsWith('未使用')&&!r.flags.startsWith('Spare'))line.className='warn';row(r).forEach(x=>{line.insertCell().textContent=x??''})}
+ $('shown').textContent=subset.length+' / '+data[tab].length;
+ $('log').textContent=logs.map(x=>x.f+' / '+x.sh+' : '+(x.skip?tr('ヘッダーなし・スキップ','Skipped: no header'):x.empty?tr('データなし','No records'):tr('ヘッダー行 ','Header row ')+x.row+' / '+x.count)).join('\n');
+}
+function safeSheet(n,wb){const base=s(n).replace(/[:\\\/?*\[\]]/g,'_').slice(0,31)||'Sheet';let name=base,i=2;while(wb.SheetNames.some(x=>x.toLowerCase()===name.toLowerCase())){const suf='_'+i++;name=base.slice(0,31-suf.length)+suf}return name}
+function append(wb,t,rows,name){const [heads,row]=schema(t),ws=XLSX.utils.aoa_to_sheet([heads,...rows.map(row)]);ws['!cols']=heads.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...rows.slice(0,100).map(r=>s(row(r)[i]).length+2)))}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))}
+function workbook(g=null,onlyRoster=false){
+ const wb=XLSX.utils.book_new();for(const t of onlyRoster?['roster','issues']:data.hasResults?['students','rows','roster','issues','classes']:['roster','issues']){
+  append(wb,t,data[t].filter(r=>g===null||group(r)===g));
+ }return wb;
+}
+const cleanFile=x=>s(x).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)||'class';
+function saveBlob(blob,name){const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
+async function download(){
+ if(!data)return;const mode=$('mode').value;
+ if(mode==='all'||mode==='roster'){XLSX.writeFile(workbook(null,mode==='roster'),mode==='roster'?'Merged_Roster.xlsx':'Versant_All.xlsx');return}
+ const groups=[...new Map(data.roster.map(r=>[group(r),groupName(r)]))];
+ if(mode==='class'){const g=$('classOut').value;XLSX.writeFile(workbook(g),'Versant_'+cleanFile(groups.find(x=>x[0]===g)?.[1])+'.xlsx');return}
+ if(mode==='sheets'){const wb=XLSX.utils.book_new();for(const [g,name] of groups){for(const t of data.hasResults?['students','rows']:['roster'])append(wb,t,data[t].filter(r=>group(r)===g),name+'_'+tr(...names[t]))}append(wb,'issues',data.issues);XLSX.writeFile(wb,'Versant_By_Class.xlsx');return}
+ if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();let i=1;for(const [g,name] of groups)zip.file(String(i++).padStart(3,'0')+'_'+cleanFile(name)+'.xlsx',XLSX.write(workbook(g),{bookType:'xlsx',type:'array'}));zip.file('Review_All.xlsx',XLSX.write(workbook(null,true),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
+}
+function localize(){
+ document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
+ $('search').placeholder=tr('氏名・学生証番号・TINなど','Name, student ID, TIN...');
+ $('lang').value=lang;if(raw){rerun();setup()} 
+}
+$('lang').onchange=()=>{lang=$('lang').value;localize()};
+document.querySelectorAll('[name=sourceMode]').forEach(el=>el.onchange=()=>{$('roster').value='';$('roster').multiple=document.querySelector('[name=sourceMode]:checked').value==='files'});
+$('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true;raw=null;data=null;logs=[];$('msg').textContent=tr('読み込み中','Reading files');try{
+ if(!window.XLSX)throw Error(tr('Excelライブラリを読み込めません。通信を確認してください','Excel library unavailable; check connection'));
+ const base=await readFiles([...$('roster').files],'roster'),extra=await readFiles([...$('extra').files],'roster'),results=await readFiles([...$('result').files],'result');
+ if(!base.length&&!extra.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
+ raw={base,extra,results,hasResults:$('result').files.length>0};rerun();tab=raw.hasResults?'students':'roster';setup();$('msg').textContent=tr('処理完了','Complete');
+ }catch(e){$('msg').textContent=e.message;raw=null;data=null}finally{b.disabled=false}};
+$('reset').onclick=()=>{for(const id of ['roster','extra','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false};
+document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
+for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
+$('mode').onchange=()=>{$('classOut').hidden=$('mode').value!=='class'};
+$('download').onclick=async()=>{const b=$('download');b.disabled=true;try{await download()}catch(e){$('msg').textContent=e.message}finally{b.disabled=false}};
+localize();
