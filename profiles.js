@@ -77,19 +77,48 @@ function renderHeatLegend(mode,contrast){
  $('heatWeakWrap').hidden=mode!=='diff';
 }
 const radarSelected=new Set();let radarInitialized=false;
-function pRadar(ctx){
- const w=660,h=425,cx=330,cy=210,R=135,svg=graphBase(w,h,tr('技能プロフィール','Skill profile')),palette=['#247b9e','#d17b39','#27877b','#8a64b0','#b05266','#527344'];
- const {min,max}=ctx.scale,point=(i,v)=>[cx+R*(v-min)/(max-min)*Math.sin(i*Math.PI*2/5),cy-R*(v-min)/(max-min)*Math.cos(i*Math.PI*2/5)];
- const path=vs=>vs.map((v,i)=>point(i,v).join(',')).join(' ');
- for(let j=1;j<=4;j++){const v=min+(max-min)*j/4;svg.append(svgNode('polygon',{points:path(Array(5).fill(v)),fill:'none',stroke:'#d4dfe7'}),svgNode('text',{x:cx+4,y:point(0,v)[1]+11,fill:'#637789'},pFmt(v)))}
- skills.forEach(([k,label],i)=>{const [x,y]=point(i,max);svg.append(svgNode('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#d4dfe7'}));const a=Math.sin(i*Math.PI*2/5),b=Math.cos(i*Math.PI*2/5);svg.append(svgNode('text',{x:x+15*a,y:y-15*b+4,'text-anchor':a>.2?'start':a<-.2?'end':'middle',fill:'#18344d'},label))});
- const selected=ctx.groups.filter(g=>radarSelected.has(g.name)).slice(0,6);
- const lines=selected.length?selected:[{name:tr('選択対象全体','Selected total'),stats:ctx.stats}];
- lines.forEach((g,i)=>{const c=palette[i],vs=g.stats.map(r=>r.mean);
-  if(vs.every(v=>v!==null))svg.append(svgNode('polygon',{points:path(vs),fill:c,'fill-opacity':.09,stroke:c,'stroke-width':2}));
-  vs.forEach((v,j)=>{if(v===null)return;const [x,y]=point(j,v),dot=svgNode('circle',{cx:x,cy:y,r:3.5,fill:c});dot.append(svgNode('title',{},g.name+' / '+skills[j][1]+': '+pFmt(v)+' (n='+g.stats[j].n+')'));svg.append(dot)});
-  const lx=20+(i%3)*215,ly=380+Math.floor(i/3)*18;svg.append(svgNode('rect',{x:lx,y:ly-8,width:10,height:10,fill:c}),svgNode('text',{x:lx+15,y:ly+1,fill:'#18344d'},g.name.length>22?g.name.slice(0,21)+'…':g.name));
+const radarStyles=[['#0057B8','none','circle'],['#B83D00','9 5','square'],['#008653','2 5','diamond'],['#7526A2','12 4 3 4','triangle'],['#202020','6 3','cross'],['#B00058','14 6','hexagon']];
+function radarModeLabel(mode){return mode==='iqr15'?tr('外れ値除外（1.5 × IQR）','Exclude outliers (1.5 × IQR)'):mode==='iqr3'?tr('極端な外れ値除外（3 × IQR）','Exclude extreme outliers (3 × IQR)'):tr('全件','Include all')}
+function radarReference(a){const delivery=$('statDelivery').value;return analysisRecords(data,a.mode).filter(r=>!delivery||s(r.delivery)===delivery)}
+function radarData(series,reference,mode){
+ const rules=skills.map(([k])=>iOutlierRule(reference,k,mode));
+ const lines=series.map(({name,rs})=>({name,stats:skills.map(([k,label],i)=>{
+ const vals=rs.map(r=>score(r[k])).filter(v=>v!==null),d=describe(vals.filter(rules[i].keep));return {k,label,mean:d.mean,n:d.n,before:vals.length,removed:vals.length-d.n};
+ })}));
+ return {lines,rules,mode,scale:profileScale(reference)};
+}
+function radarMark(x,y,style,size=5){
+ const [c,,shape]=style,attrs={stroke:c,'stroke-width':2,fill:'#fff'};
+ if(shape==='square')return svgNode('rect',{...attrs,x:x-size,y:y-size,width:2*size,height:2*size});
+ if(shape==='diamond')return svgNode('polygon',{...attrs,points:[[x,y-size-1],[x+size+1,y],[x,y+size+1],[x-size-1,y]].map(p=>p.join(',')).join(' ')});
+ if(shape==='triangle')return svgNode('polygon',{...attrs,points:[[x,y-size-1],[x+size+1,y+size],[x-size-1,y+size]].map(p=>p.join(',')).join(' ')});
+ if(shape==='cross')return svgNode('path',{d:'M'+(x-size)+' '+y+' H'+(x+size)+' M'+x+' '+(y-size)+' V'+(y+size),stroke:c,'stroke-width':3,fill:'none'});
+ if(shape==='hexagon')return svgNode('polygon',{...attrs,points:Array.from({length:6},(_,i)=>[x+size*Math.cos(i*Math.PI/3),y+size*Math.sin(i*Math.PI/3)].join(',')).join(' ')});
+ return svgNode('circle',{...attrs,cx:x,cy:y,r:size});
+}
+function drawRadar(r,title){
+ const w=850,h=425+Math.ceil(r.lines.length/2)*30,cx=425,cy=225,R=155,svg=graphBase(w,h,title+' — '+radarModeLabel(r.mode));
+ const {min,max}=r.scale,point=(i,v)=>[cx+R*(v-min)/(max-min)*Math.sin(i*Math.PI*2/5),cy-R*(v-min)/(max-min)*Math.cos(i*Math.PI*2/5)],path=vs=>vs.map((v,i)=>point(i,v).join(',')).join(' ');
+ for(let j=1;j<=4;j++){const v=min+(max-min)*j/4;svg.append(svgNode('polygon',{points:path(Array(5).fill(v)),fill:'none',stroke:'#cbd5df'}),svgNode('text',{x:cx+5,y:point(0,v)[1]+13,fill:'#526779'},pFmt(v)))}
+ skills.forEach(([,label],i)=>{const [x,y]=point(i,max),a=Math.sin(i*Math.PI*2/5),b=Math.cos(i*Math.PI*2/5);svg.append(svgNode('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#cbd5df'}),svgNode('text',{x:x+18*a,y:y-18*b+4,'text-anchor':a>.2?'start':a<-.2?'end':'middle',fill:'#18344d','font-weight':600},label))});
+ r.lines.forEach((g,i)=>{const style=radarStyles[i],vs=g.stats.map(s=>s.mean);if(vs.every(v=>v!==null))svg.append(svgNode('polygon',{points:path(vs),fill:'none',stroke:style[0],'stroke-width':3,'stroke-dasharray':style[1],'stroke-linejoin':'round'}));});
+ r.lines.forEach((g,i)=>{const style=radarStyles[i];g.stats.forEach((s,j)=>{if(s.mean===null)return;const [x,y]=point(j,s.mean),dot=radarMark(x,y,style);dot.append(svgNode('title',{},g.name+' / '+s.label+': '+pFmt(s.mean)+' (n='+s.n+'/'+s.before+', '+tr('除外','removed')+'='+s.removed+')'));svg.append(dot)});
+ const lx=25+(i%2)*420,ly=425+Math.floor(i/2)*30;
+ svg.append(svgNode('line',{x1:lx,x2:lx+35,y1:ly,y2:ly,stroke:style[0],'stroke-width':3,'stroke-dasharray':style[1]}),radarMark(lx+17.5,ly,style,4));
+ const txt=svgNode('text',{x:lx+44,y:ly+4,fill:'#18344d','font-weight':600},g.name.length>30?g.name.slice(0,29)+'…':g.name);txt.append(svgNode('title',{},g.name));svg.append(txt);
  });return svg;
+}
+function profileRadarData(ctx){
+ const selected=ctx.groups.filter(g=>radarSelected.has(g.name)).slice(0,6);
+ const series=selected.length?selected:[{name:tr('選択対象全体','Selected total'),rs:ctx.a.records}];
+ return radarData(series,radarReference(ctx.a),$('radarOutliers').value);
+}
+function radarDetails(id,r){
+ pTable(id,[tr('グループ','Group'),'Skill',tr('平均','Mean'),tr('除外前N','Before N'),'N',tr('除外数','Removed')],r.lines.flatMap(g=>g.stats.map(s=>[g.name,s.label,pFmt(s.mean),s.before,s.n,s.removed])));
+}
+function radarExport(wb,name,r){
+ const rows=[['Outlier mode',r.mode],['Rule','Faculty-wide per-skill fences; fixed groups; skip N<4 or IQR=0'],['Skill','Reference N','Q1','Q3','Lower fence','Upper fence','Removed N'],...r.rules.map((v,i)=>[skills[i][1],v.n,pRound(v.q1),pRound(v.q3),pRound(v.low),pRound(v.high),v.removed]),[],['Group','Skill','Mean','Before N','N','Removed'],...r.lines.flatMap(g=>g.stats.map(s=>[g.name,s.label,pRound(s.mean),s.before,s.n,s.removed]))];
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
 }
 function pScatter(records,k,l,scale){
  const p=paired(records,k,l),w=660,h=350,svg=graphBase(w,h,metrics.find(x=>x[0]===k)[1]+' × '+metrics.find(x=>x[0]===l)[1]),left=55,right=25,top=40,bottom=55;
@@ -115,7 +144,7 @@ function renderProfiles(a){
  const valid=new Set(groups.map(g=>g.name));for(const name of radarSelected)if(!valid.has(name))radarSelected.delete(name);
  if(!radarInitialized){groups.slice(0,3).forEach(g=>radarSelected.add(g.name));radarInitialized=groups.length>0}
  const choices=$('radarChoices');choices.replaceChildren();groups.forEach(g=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=radarSelected.has(g.name);c.disabled=!c.checked&&radarSelected.size>=6;c.onchange=()=>{if(c.checked)radarSelected.add(g.name);else radarSelected.delete(g.name);renderProfiles(a)};l.append(c,document.createTextNode(g.name));choices.append(l)});
- $('profileRadar').replaceChildren(pRadar(ctx));
+ const rd=profileRadarData(ctx);$('profileRadar').replaceChildren(drawRadar(rd,tr('技能プロフィール','Skill profile')));radarDetails('profileRadarTable',rd);
  options($('profileDrill'),groups.map(g=>[g.name,g.name]),true);
  const g=groups.find(g=>g.name===$('profileDrill').value),rs=g?g.rs:a.records;
  $('profileBoxes').replaceChildren(drawBoxplot({groups:skills.map(([k,label])=>({name:label,...describe(rs.map(r=>pValue(r,k)).filter(v=>v!==null))}))},g?g.name:tr('選択対象全体','Selected total')));
@@ -129,6 +158,7 @@ function appendProfileExport(wb,a){
  const addRows=(name,rs)=>rs.forEach((r,i)=>rows.push([name,r.label,r.n,r.missing,pRound(r.mean),pRound(r.sd),pRound(r.median),pRound(r.gap),r.gapN,pRound(base[i].mean),r.mean===null||base[i].mean===null?'':pRound(r.mean-base[i].mean),target??'',target===null?'':r.below,target===null?'':pRound(r.rate)]));
  addRows(tr('選択対象全体','Selected total'),stats);groups.forEach(g=>addRows(g.name,g.stats));
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Skill profiles');
+ radarExport(wb,'Group radar',profileRadarData(ctx));
  const cr=[['Skill X','Skill Y','Pearson r','Paired N']];metrics.forEach(([k,x])=>metrics.forEach(([l,y])=>{const p=paired(a.records,k,l);cr.push([x,y,pRound(p.r),p.n])}));
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(cr),'Correlations');
 }
