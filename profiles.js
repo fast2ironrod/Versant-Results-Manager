@@ -15,8 +15,7 @@ function profileZ(stats,base){
  return stats.map((r,i)=>({...r,z:r.mean!==null&&base[i].mean!==null&&base[i].sd>0?(r.mean-base[i].mean)/base[i].sd:null,referenceMean:base[i].mean,referenceSD:base[i].sd,referenceN:base[i].n}));
 }
 function profileGroups(a,target){
- const m=new Map();a.records.forEach(r=>add(m,pGroup(r,a.grouping),r));
- return [...m].sort((x,y)=>cmCompare(x[0],y[0],a.grouping,x[1][0],y[1][0])).map(([name,rs])=>({name,rs,stats:profileStats(rs,target)}));
+ return analysisBuckets(a.records,a.grouping).map(g=>({...g,stats:profileStats(g.rs,target)}));
 }
 function paired(records,k,l){
  const pts=records.flatMap(r=>{const x=pValue(r,k),y=pValue(r,l);return x===null||y===null?[]:[[x,y]]});
@@ -132,13 +131,13 @@ function pScatter(records,k,l,scale){
  svg.append(svgNode('text',{x:70,y:34,fill:'#18344d'},'Pearson r = '+pFmt(p.r)+' / n = '+p.n));return svg;
 }
 function renderProfiles(a){
- const ctx=profileContext(a),{stats,groups,base,scale,target}=ctx;
+ const ctx=profileContext(a),{groups,base,scale,target}=ctx,detail=analysisDetail(a),stats=profileStats(detail.rs,target??-Infinity);
  $('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。図の軸を拡張しています。元データと尺度を確認してください。','There are '+scale.out+' scores outside 10–90. Axes expanded; verify source scales.'):tr('得点軸は10〜90。Fluency・Pronunciationは元データの値を表示（尺度要確認）。','Score axes: 10–90. Fluency and Pronunciation use source values; verify their scale.');
- $('profileBars').replaceChildren(pBar(stats,'mean',scale,tr('技能別平均','Skill means')));
+ $('profileBars').replaceChildren(pBar(stats,'mean',scale,tr('技能別平均','Skill means')+' / '+detail.name));
  const zs=profileZ(stats,base);
- $('profileZ').replaceChildren(pBar(zs,'z',scale,tr('技能別標準得点（学部基準）','Skill z-scores (faculty reference)')));
- $('profileTargetPlot').replaceChildren(pBar(target===null?stats.map(r=>({...r,rate:null})):stats,'rate',scale,tr('目標点未達率','Below target (%)')));
- pTable('profileTable',['Skill','N',tr('欠損','Missing'),tr('平均','Mean'),tr('SD','SD'),tr('中央値','Median'),tr('学部平均','Faculty mean'),tr('学部SD','Faculty SD'),tr('学部N','Faculty N'),'z-score',tr('未達率','Below target')],zs.map(r=>[r.label,r.n,r.missing,pFmt(r.mean),pFmt(r.sd),pFmt(r.median),pFmt(r.referenceMean),pFmt(r.referenceSD),r.referenceN,pFmt(r.z),target===null||r.rate===null?'—':pFmt(r.rate)+'%']));
+ $('profileZ').replaceChildren(pBar(zs,'z',scale,tr('技能別標準得点（学部基準）','Skill z-scores (faculty reference)')+' / '+detail.name));
+ $('profileTargetPlot').replaceChildren(pBar(target===null?stats.map(r=>({...r,rate:null})):stats,'rate',scale,tr('目標点未達率','Below target (%)')+' / '+detail.name));
+ pTable('profileTable',[tr('グループ','Group'),'Skill','N',tr('欠損','Missing'),tr('平均','Mean'),tr('SD','SD'),tr('中央値','Median'),tr('学部平均','Faculty mean'),tr('学部SD','Faculty SD'),tr('学部N','Faculty N'),'z-score',tr('未達率','Below target')],analysisSets(a).flatMap(g=>profileZ(profileStats(g.rs,target??-Infinity),base).map(r=>[g.name,r.label,r.n,r.missing,pFmt(r.mean),pFmt(r.sd),pFmt(r.median),pFmt(r.referenceMean),pFmt(r.referenceSD),r.referenceN,pFmt(r.z),target===null||r.rate===null?'—':pFmt(r.rate)+'%'])));
  const mode=$('heatMode').value,contrast=$('heatContrast').value,showValues=$('heatNumbers').checked,highlight=$('heatWeak').checked;
  renderHeatLegend(mode,contrast);
  const heat=groups.map(g=>g.stats.map((r,i)=>mode==='diff'?(r.mean===null||base[i].mean===null?null:r.mean-base[i].mean):r.mean));
@@ -152,17 +151,18 @@ function renderProfiles(a){
  options($('profileDrill'),groups.map(g=>[g.name,g.name]),true);
  const g=groups.find(g=>g.name===$('profileDrill').value),rs=g?g.rs:a.records;
  $('profileBoxes').replaceChildren(drawBoxplot({groups:skills.map(([k,label])=>({name:label,...describe(rs.map(r=>pValue(r,k)).filter(v=>v!==null))}))},g?g.name:tr('選択対象全体','Selected total')));
- const corr=metrics.map(([k])=>metrics.map(([l])=>paired(a.records,k,l)));
+ const corr=metrics.map(([k])=>metrics.map(([l])=>paired(detail.rs,k,l)));
  pTable('profileCorr',['Pearson r',...metrics.map(x=>x[1])],metrics.map(([,label],i)=>[label,...corr[i].map(p=>pFmt(p.r)+' (n='+p.n+')')]),(td,i,j)=>{if(j){const v=corr[i][j-1].r;pHeatColor(td,v===null?null:v*15,'diff')}});
- $('profileScatter').replaceChildren(pScatter(a.records,$('scatterX').value,$('scatterY').value,scale));
+ $('profileScatter').replaceChildren(pScatter(detail.rs,$('scatterX').value,$('scatterY').value,scale));
+ const pair=[$('scatterX').value,$('scatterY').value];pTable('profileCorrGroups',[tr('グループ','Group'),'Pearson r','N'],analysisSets(a).map(g=>{const r=paired(g.rs,...pair);return [g.name,pFmt(r.r),r.n]}));
 }
 function appendProfileExport(wb,a){
  const ctx=profileContext(a),{stats,groups,base,target}=ctx;
  const rows=[['Z-score reference','All loaded records with the same attempt mode and Delivery, before class/instructor filters; sample SD (n−1)'],['Z-score formula','(Group skill mean − reference skill mean) / reference skill sample SD; undefined if SD is zero or missing'],[],['Group','Skill','N','Missing','Mean','Sample SD','Median','Reference mean','Reference sample SD','Reference N','Z-score','Difference from reference','Target','Below target N','Below target %']];
  const addRows=(name,rs)=>profileZ(rs,base).forEach(r=>rows.push([name,r.label,r.n,r.missing,pRound(r.mean),pRound(r.sd),pRound(r.median),pRound(r.referenceMean),pRound(r.referenceSD),r.referenceN,pRound(r.z),r.mean===null||r.referenceMean===null?'':pRound(r.mean-r.referenceMean),target??'',target===null?'':r.below,target===null?'':pRound(r.rate)]));
- addRows(tr('選択対象全体','Selected total'),stats);groups.forEach(g=>addRows(g.name,g.stats));
+ analysisSets(a).forEach(g=>addRows(g.name,profileStats(g.rs,target??-Infinity)));
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Skill profiles');
  radarExport(wb,'Group radar',profileRadarData(ctx));
- const cr=[['Skill X','Skill Y','Pearson r','Paired N']];metrics.forEach(([k,x])=>metrics.forEach(([l,y])=>{const p=paired(a.records,k,l);cr.push([x,y,pRound(p.r),p.n])}));
+ const cr=[['Group','Skill X','Skill Y','Pearson r','Paired N']];analysisSets(a).forEach(g=>metrics.forEach(([k,x])=>metrics.forEach(([l,y])=>{const p=paired(g.rs,k,l);cr.push([g.name,x,y,pRound(p.r),p.n])})));
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(cr),'Correlations');
 }
