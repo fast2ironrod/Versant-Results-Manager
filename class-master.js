@@ -18,11 +18,15 @@ let cmMap=new Map();
 function cmReindex(){cmMap=new Map(cmProfile().rows.map(r=>[group(r),r]))}
 function cmAttr(r,k){return cmMap.get(group(r))?.[k]||''}
 function cmLabel(r,g){const u=tr('未設定','Unassigned');return g==='level'?cmAttr(r,'level')||u:g==='major'?cmAttr(r,'major')||u:g==='majorLevel'?[cmAttr(r,'major')||u,cmAttr(r,'level')||u].join(' / '):null}
-function cmCompare(a,b,g){
- const order=cmProfile().order.split(/[,、\n]+/).map(s).filter(Boolean),rank=v=>{const i=order.indexOf(v);return i<0?order.length:i};
- if(g==='level')return rank(a)-rank(b)||a.localeCompare(b,undefined,{numeric:true});
- if(g==='majorLevel'){const split=v=>{const i=v.lastIndexOf(' / ');return [v.slice(0,i),v.slice(i+3)]},x=split(a),y=split(b);return x[0].localeCompare(y[0])||rank(x[1])-rank(y[1])||x[1].localeCompare(y[1],undefined,{numeric:true})}
- return a.localeCompare(b,undefined,{numeric:true});
+function cmOrderValues(){return [...new Set(cmProfile().order.normalize('NFKC').split(/[,、\n→]+/).map(s).filter(Boolean))]}
+function cmRank(v){const order=cmOrderValues(),label=s(v).normalize('NFKC'),i=order.indexOf(label);return i<0?order.length:i}
+function cmCompare(a,b,g,ra=null,rb=null){
+ const natural=(x,y)=>x.localeCompare(y,undefined,{numeric:true});
+ const levelCompare=(x,y)=>cmRank(x)-cmRank(y)||natural(x,y);
+ if(g==='level')return levelCompare(a,b);
+ if(g==='majorLevel'){const split=v=>{const i=v.lastIndexOf(' / ');return [v.slice(0,i),v.slice(i+3)]},x=split(a),y=split(b);return levelCompare(x[1],y[1])||natural(x[0],y[0])}
+ if(g==='class'&&ra&&rb)return levelCompare(cmAttr(ra,'level')||tr('未設定','Unassigned'),cmAttr(rb,'level')||tr('未設定','Unassigned'))||natural(a,b);
+ return natural(a,b);
 }
 function cmSave(){
  cmReindex();try{localStorage.setItem(cmStorage,JSON.stringify(cmState));cmLoadError=false;$('cmMessage').textContent=tr('このブラウザに保存しました。','Saved in this browser.')}
@@ -42,7 +46,7 @@ function cmRender(){
  options($('cmProfile'),cmState.profiles.map(p=>[p.name,p.name]),false);$('cmProfile').value=cmState.active;$('cmOrder').value=cmProfile().order;
  const rows=cmCurrentRows(),current=rows.filter(r=>r.current),selected=$('cmCurrentOnly').checked&&data?current:rows;
  $('cmSummary').textContent=tr('読込クラス','Loaded classes')+': '+current.length+' / '+tr('レベル・専攻設定済み','Both assigned')+': '+current.filter(r=>r.level&&r.major).length+' / '+tr('保存済み対応','Saved mappings')+': '+cmProfile().rows.length;
- for(const field of ['level','major']){const list=$(field==='level'?'cmLevels':'cmMajors');list.replaceChildren();[...new Set([...cmProfile().rows.map(r=>r[field]),...(field==='level'?cmProfile().order.split(/[,、\n]+/).map(s):[])].filter(Boolean))].forEach(v=>{const o=document.createElement('option');o.value=v;list.append(o)})}
+ for(const field of ['level','major']){const list=$(field==='level'?'cmLevels':'cmMajors');list.replaceChildren();[...new Set([...cmProfile().rows.map(r=>r[field]),...(field==='level'?cmOrderValues():[])].filter(Boolean))].forEach(v=>{const o=document.createElement('option');o.value=v;list.append(o)})}
  const table=$('cmTable');table.replaceChildren();const head=table.createTHead().insertRow();for(const label of [tr('選択','Select'),tr('科目','Course'),tr('クラス','Class'),tr('レベル','Level'),tr('専攻','Major'),tr('読込中','Loaded')]){const th=document.createElement('th');th.textContent=label;head.append(th)}
  const body=table.createTBody();selected.forEach(row=>{const r=body.insertRow(),check=document.createElement('input');check.type='checkbox';check.dataset.cmKey=group(row);r.insertCell().append(check);r.insertCell().textContent=row.course;r.insertCell().textContent=row.cls;
  for(const field of ['level','major']){const el=document.createElement('input');el.type='text';el.value=row[field];el.setAttribute('list',field==='level'?'cmLevels':'cmMajors');el.placeholder=tr('未設定','Unassigned');el.onchange=()=>{cmSet(row,field,el.value);cmSave();cmRefreshAnalysis();cmRender()};r.insertCell().append(el)}
