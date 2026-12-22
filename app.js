@@ -187,7 +187,7 @@ function renderResultSummary(){
    r.append(el('span','compact-list-label',label),num);list.append(r);
    if(g.kind==='students'&&studentSpare?.[k]){
     const s=studentSpare[k],sub=el('div','student-spare-sub');
-    for(const [key,label] of [['used',tr('使用あり','Used')],['noActivity',tr('使用なし','No activity')],...(s.review?[['review',tr('要確認','Review')]]:[])]){
+    for(const [key,label] of [['used',tr('予備TIN使用あり','Spare TIN used')],['noActivity',tr('予備TIN使用なし','No spare TIN activity')],...(s.review?[['review',tr('予備TIN要確認','Spare TIN review')]]:[])]){
      const cell=el('div','student-spare-cell '+key+(s[key]===0?' zero':''));
      cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell);
     }
