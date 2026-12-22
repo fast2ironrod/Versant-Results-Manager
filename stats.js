@@ -53,7 +53,7 @@ function graphBase(width,height,title){
 function drawBoxplot(summary,metric){
  const rows=summary.groups.filter(r=>r.n),title=metric+' — '+tr('箱ひげ図','Box plot'),w=820,H=Math.max(130,rows.length*39+76),svg=graphBase(w,H,title),left=235,right=45;
  if(!rows.length){svg.append(svgNode('text',{x:16,y:60},tr('有効な得点がありません','No valid scores')));return svg}
- const min=Math.min(...rows.map(r=>r.min)),max=Math.max(...rows.map(r=>r.max)),step=Math.max(1,Math.ceil((max-min)/8/5)*5),a=Math.floor(min/step)*step,b=Math.max(a+step,Math.ceil(max/step)*step),x=v=>left+(v-a)/(b-a)*(w-left-right);
+ const min=Math.min(...rows.map(r=>r.min)),max=Math.max(...rows.map(r=>r.max)),step=Math.max(10,Math.ceil((Math.max(90,max)-Math.min(10,min))/8/10)*10),a=Math.min(10,Math.floor(min/step)*step),b=Math.max(90,a+Math.ceil((Math.max(90,max)-a)/step)*step),x=v=>left+(v-a)/(b-a)*(w-left-right);
  const line=(x1,y1,x2,y2,stroke='#61768b',sw=1)=>svgNode('line',{x1,y1,x2,y2,stroke,'stroke-width':sw});
  for(let i=0;i<=Math.round((b-a)/step);i++){const v=a+i*step;svg.append(line(x(v),36,x(v),H-30,'#e3eaf0'),svgNode('text',{x:x(v),y:H-12,'text-anchor':'middle',fill:'#526779'},v))}
  rows.forEach((r,i)=>{
@@ -65,9 +65,9 @@ function drawBoxplot(summary,metric){
 function drawHistogram(values,metric,width){
  const svg=graphBase(720,255,metric+' — '+tr('ヒストグラム','Histogram'));
  if(!values.length){svg.append(svgNode('text',{x:16,y:60},tr('有効な得点がありません','No valid scores')));return svg}
- const low=Math.min(...values),high=Math.max(...values),step=Math.max(width,Math.ceil((high-low)/80/width)*width),start=Math.floor(low/step)*step,n=Math.floor((high-start)/step)+1,bins=Array(n).fill(0);values.forEach(v=>bins[Math.min(n-1,Math.floor((v-start)/step))]++);
+ const low=Math.min(10,...values),high=Math.max(90,...values),step=Math.max(width,Math.ceil((high-low)/80/width)*width),start=low===10?10:Math.floor(low/step)*step,n=Math.max(1,Math.ceil((high-start)/step)),bins=Array(n).fill(0);values.forEach(v=>bins[Math.min(n-1,Math.floor((v-start)/step))]++);
  const x=50,y=210,bw=640/n,max=Math.max(...bins),height=165;
- bins.forEach((v,i)=>{const h=v/max*height;const rect=svgNode('rect',{x:x+i*bw+1,y:y-h,width:Math.max(1,bw-2),height:h,fill:'#599ac4'});rect.append(svgNode('title',{},(start+i*step)+'–<'+(start+(i+1)*step)+': '+v));svg.append(rect);if(n<=18||i%Math.ceil(n/12)===0)svg.append(svgNode('text',{x:x+i*bw,y:y+17,'text-anchor':'start',fill:'#526779'},start+i*step))});
+ bins.forEach((v,i)=>{const h=v/max*height;const rect=svgNode('rect',{x:x+i*bw+1,y:y-h,width:Math.max(1,bw-2),height:h,fill:'#599ac4'});rect.append(svgNode('title',{},(start+i*step)+'–<'+(start+(i+1)*step)+(i===n-1?' (inclusive)':'')+': '+v));svg.append(rect);if(n<=18||i%Math.ceil(n/12)===0)svg.append(svgNode('text',{x:x+i*bw,y:y+17,'text-anchor':'start',fill:'#526779'},start+i*step))});
  svg.append(svgNode('line',{x1:x,y1:y,x2:690,y2:y,stroke:'#61768b'}),svgNode('text',{x:42,y:y-height+4,'text-anchor':'end'},max),svgNode('text',{x:42,y:y+4,'text-anchor':'end'},'0'));return svg;
 }
 function renderAnalysis(){
@@ -79,6 +79,7 @@ function renderAnalysis(){
  $('statBox').replaceChildren(drawBoxplot(a.summary,label));$('statHist').replaceChildren(drawHistogram(a.summary.total.values,label,Number($('statBin').value)));
  const table=$('statTable');table.replaceChildren();const [header,...rows]=statRows(a.summary);const head=table.createTHead().insertRow();header.forEach(v=>{const th=document.createElement('th');th.textContent=v;head.append(th)});const body=table.createTBody();rows.forEach(row=>{const r=body.insertRow();row.forEach(v=>{r.insertCell().textContent=v})});
  const cefr=new Map();a.records.forEach(r=>{const v=s(r.cefr)||tr('欠損','Missing');cefr.set(v,(cefr.get(v)||0)+1)});$('statCEFR').textContent=[...cefr].sort((x,y)=>x[0].localeCompare(y[0])).map(([k,n])=>k+': '+n+' ('+(100*n/a.records.length).toFixed(1)+'%)').join('　')||'—';
+ if($('analysisSection').value!=='distribution')renderProfiles(a);
 }
 function exportAnalysis(){
  const a=analysisSelection(),wb=XLSX.utils.book_new(),label=metrics.find(([k])=>k===a.metric)[1];
@@ -86,6 +87,7 @@ function exportAnalysis(){
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(meta),'Settings');
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(statRows(a.summary)),'Statistics');
  const rows=[['Course','Class','Delivery','TIN','Overall CEFR',label],...a.records.map(r=>[r.course||'',r.cls||'',r.delivery||'',r.tin||'',r.cefr||'',score(r[a.metric])??''])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
+ appendProfileExport(wb,a);
  XLSX.writeFile(wb,'Versant_Statistics.xlsx');
 }
 function exportChart(which){const svg=$(which).querySelector('svg');if(svg)saveBlob(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}),'Versant_'+which+'.svg')}
