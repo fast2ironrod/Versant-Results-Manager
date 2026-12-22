@@ -7,9 +7,12 @@ const pGroup=(r,g)=> (g==='class'?groupName(r):g==='course'?r.course:g==='teache
 function profileStats(records,target){
  return skills.map(([k,label])=>{
   const vals=records.map(r=>pValue(r,k)).filter(v=>v!==null),d=describe(vals);
-  const gaps=records.flatMap(r=>{const x=pValue(r,k),y=pValue(r,'overall');return x===null||y===null?[]:[x-y]});
-  return {k,label,...d,missing:records.length-d.n,gap:describe(gaps).mean,gapN:gaps.length,below:vals.filter(v=>v<target).length,rate:d.n?vals.filter(v=>v<target).length/d.n*100:null};
+  return {k,label,...d,missing:records.length-d.n,below:vals.filter(v=>v<target).length,rate:d.n?vals.filter(v=>v<target).length/d.n*100:null};
  });
+}
+// Mean of individual standardized scores, equivalent to standardizing the selected mean.
+function profileZ(stats,base){
+ return stats.map((r,i)=>({...r,z:r.mean!==null&&base[i].mean!==null&&base[i].sd>0?(r.mean-base[i].mean)/base[i].sd:null,referenceMean:base[i].mean,referenceSD:base[i].sd,referenceN:base[i].n}));
 }
 function profileGroups(a,target){
  const m=new Map();a.records.forEach(r=>add(m,pGroup(r,a.grouping),r));
@@ -42,12 +45,12 @@ function pTable(id,headers,rows,style){
 function pBar(stats,field,scale,title){
  const w=780,h=stats.length*42+68,svg=graphBase(w,h,title),left=210,right=85;
  const vals=stats.map(s=>s[field]).filter(v=>v!==null);
- const isGap=field==='gap',isRate=field==='rate',min=isGap?-Math.max(5,...vals.map(Math.abs)):isRate?0:scale.min,max=isGap?-min:isRate?100:scale.max,x=v=>left+(v-min)/(max-min)*(w-left-right);
- const start=isGap?0:min;
- for(let i=0;i<=4;i++){const v=min+(max-min)*i/4;svg.append(svgNode('line',{x1:x(v),x2:x(v),y1:34,y2:h-29,stroke:'#e1e8ed'}),svgNode('text',{x:x(v),y:h-12,'text-anchor':'middle',fill:'#526779'},pFmt(v)))}
+ const isZ=field==='z',isRate=field==='rate',min=isZ?-Math.max(2,Math.ceil(Math.max(0,...vals.map(Math.abs)))):isRate?0:scale.min,max=isZ?-min:isRate?100:scale.max,x=v=>left+(v-min)/(max-min)*(w-left-right);
+ const start=isZ?0:min;
+ for(let i=0;i<=4;i++){const v=min+(max-min)*i/4;svg.append(svgNode('line',{x1:x(v),x2:x(v),y1:34,y2:h-29,stroke:isZ&&v===0?'#76899b':'#e1e8ed','stroke-width':isZ&&v===0?1.8:1}),svgNode('text',{x:x(v),y:h-12,'text-anchor':'middle',fill:'#526779'},pFmt(v)))}
  stats.forEach((r,i)=>{const y=50+i*42,v=r[field];svg.append(svgNode('text',{x:left-10,y:y+4,'text-anchor':'end',fill:'#18344d'},r.label));if(v===null){svg.append(svgNode('text',{x:left+8,y:y+4},'—'));return}
-  const color=isGap?(v<0?'#c46b42':'#398c84'):isRate?'#c46b42':'#528eaf';
-  svg.append(svgNode('rect',{x:Math.min(x(start),x(v)),y:y-10,width:Math.max(1,Math.abs(x(v)-x(start))),height:20,rx:2,fill:color}),svgNode('text',{x:x(v)+(isGap&&v<0?-6:6),y:y+4,'text-anchor':isGap&&v<0?'end':'start',fill:'#18344d'},(isGap&&v>0?'+':'')+pFmt(v)+(isRate?'%':'')+' (n='+ (isGap?r.gapN:r.n)+')'));
+  const color=isZ?(v<0?'#a21c2b':'#008653'):isRate?'#c46b42':'#528eaf';
+  svg.append(svgNode('rect',{x:Math.min(x(start),x(v)),y:y-10,width:Math.max(1,Math.abs(x(v)-x(start))),height:20,rx:2,fill:color}),svgNode('text',{x:x(v)+(isZ&&v<0?-6:6),y:y+4,'text-anchor':isZ&&v<0?'end':'start',fill:'#18344d'},(isZ&&v>0?'+':'')+pFmt(v)+(isRate?'%':'')+' (n='+ r.n+')'));
  });return svg;
 }
 function heatColors(v,mode,contrast='standard'){
@@ -132,9 +135,10 @@ function renderProfiles(a){
  const ctx=profileContext(a),{stats,groups,base,scale,target}=ctx;
  $('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。図の軸を拡張しています。元データと尺度を確認してください。','There are '+scale.out+' scores outside 10–90. Axes expanded; verify source scales.'):tr('得点軸は10〜90。Fluency・Pronunciationは元データの値を表示（尺度要確認）。','Score axes: 10–90. Fluency and Pronunciation use source values; verify their scale.');
  $('profileBars').replaceChildren(pBar(stats,'mean',scale,tr('技能別平均','Skill means')));
- $('profileGap').replaceChildren(pBar(stats,'gap',scale,tr('技能 − Overall（同一受験内）','Skill − Overall (paired)')));
+ const zs=profileZ(stats,base);
+ $('profileZ').replaceChildren(pBar(zs,'z',scale,tr('技能別標準得点（学部基準）','Skill z-scores (faculty reference)')));
  $('profileTargetPlot').replaceChildren(pBar(target===null?stats.map(r=>({...r,rate:null})):stats,'rate',scale,tr('目標点未達率','Below target (%)')));
- pTable('profileTable',['Skill','N',tr('欠損','Missing'),tr('平均','Mean'),tr('SD','SD'),tr('中央値','Median'),tr('Overallとの差','Gap vs Overall'),tr('ペアN','Paired N'),tr('未達率','Below target')],stats.map(r=>[r.label,r.n,r.missing,pFmt(r.mean),pFmt(r.sd),pFmt(r.median),pFmt(r.gap),r.gapN,target===null||r.rate===null?'—':pFmt(r.rate)+'%']));
+ pTable('profileTable',['Skill','N',tr('欠損','Missing'),tr('平均','Mean'),tr('SD','SD'),tr('中央値','Median'),tr('学部平均','Faculty mean'),tr('学部SD','Faculty SD'),tr('学部N','Faculty N'),'z-score',tr('未達率','Below target')],zs.map(r=>[r.label,r.n,r.missing,pFmt(r.mean),pFmt(r.sd),pFmt(r.median),pFmt(r.referenceMean),pFmt(r.referenceSD),r.referenceN,pFmt(r.z),target===null||r.rate===null?'—':pFmt(r.rate)+'%']));
  const mode=$('heatMode').value,contrast=$('heatContrast').value,showValues=$('heatNumbers').checked,highlight=$('heatWeak').checked;
  renderHeatLegend(mode,contrast);
  const heat=groups.map(g=>g.stats.map((r,i)=>mode==='diff'?(r.mean===null||base[i].mean===null?null:r.mean-base[i].mean):r.mean));
@@ -154,8 +158,8 @@ function renderProfiles(a){
 }
 function appendProfileExport(wb,a){
  const ctx=profileContext(a),{stats,groups,base,target}=ctx;
- const rows=[['Group','Skill','N','Missing','Mean','Sample SD','Median','Gap vs Overall','Paired N','Reference mean','Difference from reference','Target','Below target N','Below target %']];
- const addRows=(name,rs)=>rs.forEach((r,i)=>rows.push([name,r.label,r.n,r.missing,pRound(r.mean),pRound(r.sd),pRound(r.median),pRound(r.gap),r.gapN,pRound(base[i].mean),r.mean===null||base[i].mean===null?'':pRound(r.mean-base[i].mean),target??'',target===null?'':r.below,target===null?'':pRound(r.rate)]));
+ const rows=[['Z-score reference','All loaded records with the same attempt mode and Delivery, before class/instructor filters; sample SD (n−1)'],['Z-score formula','(Group skill mean − reference skill mean) / reference skill sample SD; undefined if SD is zero or missing'],[],['Group','Skill','N','Missing','Mean','Sample SD','Median','Reference mean','Reference sample SD','Reference N','Z-score','Difference from reference','Target','Below target N','Below target %']];
+ const addRows=(name,rs)=>profileZ(rs,base).forEach(r=>rows.push([name,r.label,r.n,r.missing,pRound(r.mean),pRound(r.sd),pRound(r.median),pRound(r.referenceMean),pRound(r.referenceSD),r.referenceN,pRound(r.z),r.mean===null||r.referenceMean===null?'':pRound(r.mean-r.referenceMean),target??'',target===null?'':r.below,target===null?'':pRound(r.rate)]));
  addRows(tr('選択対象全体','Selected total'),stats);groups.forEach(g=>addRows(g.name,g.stats));
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Skill profiles');
  radarExport(wb,'Group radar',profileRadarData(ctx));
