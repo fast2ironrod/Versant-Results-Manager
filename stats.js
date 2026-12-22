@@ -32,7 +32,8 @@ function analysisBuckets(records,g){
 }
 function analysisSets(a){
  const total={id:'',name:tr('選択対象全体','Selected total'),rs:a.records};
- return [total,...(a.grouping==='all'?[]:analysisBuckets(a.records,a.grouping))];
+ const groups=a.grouping==='all'?[]:analysisBuckets(a.records,a.grouping);
+ return groups.length===1?groups:[total,...groups];
 }
 function analysisDetail(a){
  const sets=analysisSets(a),el=$('statDetail');
@@ -47,7 +48,7 @@ function analysisGroups(records,metric,grouping){
 function statRows(result){
  const headings=[tr('グループ','Group'),'N',tr('欠損','Missing'),tr('平均','Mean'),tr('標準偏差（標本）','Sample SD'),tr('最小','Min'),'Q1',tr('中央値','Median'),'Q3',tr('最大','Max'),'IQR',tr('下ひげ','Lower whisker'),tr('上ひげ','Upper whisker'),tr('外れ値数','Outliers')];
  const round=v=>v==null?'':Math.round(v*10000)/10000;
- const rows=[result.total,...result.groups].filter((r,i,a)=>i===0||r.name!==a[0].name||result.groups.length!==1).map(r=>[r.name,r.n,r.missing,...[r.mean,r.sd,r.min,r.q1,r.median,r.q3,r.max,r.iqr,r.lo,r.hi].map(round),r.outliers.length]);
+ const rows=(result.groups.length===1?result.groups:[result.total,...result.groups]).map(r=>[r.name,r.n,r.missing,...[r.mean,r.sd,r.min,r.q1,r.median,r.q3,r.max,r.iqr,r.lo,r.hi].map(round),r.outliers.length]);
  return [headings,...rows];
 }
 function analysisSelection(){
