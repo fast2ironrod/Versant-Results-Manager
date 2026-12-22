@@ -23,14 +23,26 @@ function analysisRecords(d,mode){
   return r.orderKnown?[mode==='first'?a[0]:a.at(-1)]:[];
  });
 }
+// Shared grouping for all views; grouping does not change the faculty reference.
+function analysisGroupName(r,g){return (cmLabel(r,g)??(g==='class'?groupName(r):g==='course'?r.course:g==='teacher'?r.teacher:g==='delivery'?r.delivery:tr('全体','Overall')))||tr('不明','Unknown')}
+function analysisGroupId(r,g){return g==='class'?group(r):JSON.stringify([g,analysisGroupName(r,g)])}
+function analysisBuckets(records,g){
+ const m=new Map();for(const r of records)add(m,analysisGroupId(r,g),r);
+ return [...m].map(([id,rs])=>({id,name:analysisGroupName(rs[0],g),rs})).sort((a,b)=>cmCompare(a.name,b.name,g,a.rs[0],b.rs[0]));
+}
+function analysisSets(a){
+ const total={id:'',name:tr('選択対象全体','Selected total'),rs:a.records};
+ return [total,...(a.grouping==='all'?[]:analysisBuckets(a.records,a.grouping))];
+}
+function analysisDetail(a){
+ const sets=analysisSets(a),el=$('statDetail');
+ options(el,sets.map(g=>[g.id,g.name]),false);
+ return sets.find(g=>g.id===el.value)||sets[0];
+}
 function analysisGroups(records,metric,grouping){
- const grouped=new Map();
- for(const r of records){
-  const name=cmLabel(r,grouping)??(grouping==='class'?groupName(r):grouping==='course'?r.course:grouping==='teacher'?r.teacher:grouping==='delivery'?r.delivery:tr('全体','Overall'));
-  add(grouped,name||tr('不明','Unknown'),r);
- }
+ const grouped=analysisBuckets(records,grouping);
  const stats=(name,rs)=>{const values=rs.map(r=>score(r[metric])).filter(x=>x!==null);return {name,total:rs.length,missing:rs.length-values.length,values,...describe(values)}};
- return {total:stats(tr('全体','Overall'),records),groups:[...grouped].sort((a,b)=>cmCompare(a[0],b[0],grouping,a[1][0],b[1][0])).map(([name,rs])=>stats(name,rs))};
+ return {total:stats(tr('全体','Overall'),records),groups:grouped.map(g=>stats(g.name,g.rs))};
 }
 function statRows(result){
  const headings=[tr('グループ','Group'),'N',tr('欠損','Missing'),tr('平均','Mean'),tr('標準偏差（標本）','Sample SD'),tr('最小','Min'),'Q1',tr('中央値','Median'),'Q3',tr('最大','Max'),'IQR',tr('下ひげ','Lower whisker'),tr('上ひげ','Upper whisker'),tr('外れ値数','Outliers')];
@@ -74,17 +86,17 @@ function renderAnalysis(){
  if(!data?.hasResults)return;
  const deliveries=[...new Set(data.allResults.map(r=>s(r.delivery)).filter(Boolean))].sort();options($('statDelivery'),deliveries.map(x=>[x,x]),true);
  const a=analysisSelection(),label=metrics.find(([k])=>k===a.metric)[1];
- cmRenderCoverage(a);
+ cmRenderCoverage(a);const detail=analysisDetail(a);
  const fmt=x=>x===null?'—':Number(x.toFixed(2)).toString();
  $('statSummary').textContent=tr('有効得点','Valid scores')+': '+a.summary.total.n+' / '+a.summary.total.total+'　'+tr('平均','Mean')+': '+fmt(a.summary.total.mean)+'　'+tr('中央値','Median')+': '+fmt(a.summary.total.median)+'　'+tr('標準偏差','SD')+': '+fmt(a.summary.total.sd);
- $('statBox').replaceChildren(drawBoxplot(a.summary,label));$('statHist').replaceChildren(drawHistogram(a.summary.total.values,label,Number($('statBin').value)));
+ $('statBox').replaceChildren(drawBoxplot(a.summary,label));$('statHist').replaceChildren(drawHistogram(detail.rs.map(r=>score(r[a.metric])).filter(x=>x!==null),label+' / '+detail.name,Number($('statBin').value)));
  const table=$('statTable');table.replaceChildren();const [header,...rows]=statRows(a.summary);const head=table.createTHead().insertRow();header.forEach(v=>{const th=document.createElement('th');th.textContent=v;head.append(th)});const body=table.createTBody();rows.forEach(row=>{const r=body.insertRow();row.forEach(v=>{r.insertCell().textContent=v})});
  const cefr=new Map();a.records.forEach(r=>{const v=s(r.cefr)||tr('欠損','Missing');cefr.set(v,(cefr.get(v)||0)+1)});$('statCEFR').textContent=[...cefr].sort((x,y)=>x[0].localeCompare(y[0])).map(([k,n])=>k+': '+n+' ('+(100*n/a.records.length).toFixed(1)+'%)').join('　')||'—';
  if($('analysisSection').value==='faculty'){renderFaculty(a);$('profileScaleNote').textContent='';}else if($('analysisSection').value==='inference'){renderInference(a);$('profileScaleNote').textContent='';}else if($('analysisSection').value==='benchmark'){renderBenchmark(a);}else if($('analysisSection').value!=='distribution')renderProfiles(a);else {const scale=profileScale(a.records);$('profileScaleNote').textContent=scale.out?tr('10〜90の範囲外の得点が '+scale.out+' 件あります。元データの尺度を確認してください。','There are '+scale.out+' scores outside 10–90; verify source scales.'):tr('得点軸は原則10〜90。Fluency・Pronunciationの尺度は要確認。','Score axes normally 10–90; verify Fluency and Pronunciation scales.');}
 }
 function buildAnalysisWorkbook(a,redact=false){
  const wb=XLSX.utils.book_new(),label=metrics.find(([k])=>k===a.metric)[1];
- const meta=[[tr('項目','Metric'),label],[tr('集計対象','Unit'),$('statMode').selectedOptions[0].textContent],[tr('比較単位','Grouping'),$('statGroup').selectedOptions[0].textContent],[tr('クラス','Class'),$('filter').selectedOptions[0]?.textContent||''],[tr('担当教員','Teacher'),$('teacher').selectedOptions[0]?.textContent||''],['Delivery',$('statDelivery').selectedOptions[0]?.textContent||''],['Class master',cmState.active],['Level filter',$('statLevel').value||'All'],['Major filter',$('statMajor').value||'All'],['Quartiles','Linear interpolation (inclusive)'],['SD','Sample (n-1)'],['Whiskers','1.5 × IQR']];
+ const meta=[[tr('項目','Metric'),label],[tr('集計対象','Unit'),$('statMode').selectedOptions[0].textContent],[tr('比較単位','Grouping'),$('statGroup').selectedOptions[0].textContent],[tr('クラス','Class'),$('filter').selectedOptions[0]?.textContent||''],[tr('担当教員','Teacher'),$('teacher').selectedOptions[0]?.textContent||''],['Delivery',$('statDelivery').selectedOptions[0]?.textContent||''],['Detail group',analysisDetail(a).name],['Class master',cmState.active],['Level filter',$('statLevel').value||'All'],['Major filter',$('statMajor').value||'All'],['Quartiles','Linear interpolation (inclusive)'],['SD','Sample (n-1)'],['Whiskers','1.5 × IQR']];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(meta),'Settings');
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(statRows(a.summary)),'Statistics');
  const rows=[['Course','Class','Level','Major','Delivery','TIN','Overall CEFR',...metrics.map(([,label])=>label)],...a.records.map(r=>[r.course||'',r.cls||'',cmAttr(r,'level'),cmAttr(r,'major'),r.delivery||'',redact?'':r.tin||'',r.cefr||'',...metrics.map(([k])=>score(r[k])??'')])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
