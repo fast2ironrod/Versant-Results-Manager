@@ -182,3 +182,13 @@ function unifiedCountBreakdown(roster,students,results=null){
  const consistent=total.total===roster.length&&included.total===students.length&&included.total+excluded.total===total.total&&(!hasResults||(!rows.unclassified.total&&rows.completed.total===count.completed&&rows.incomplete.total===count.incomplete&&rows.notTaken.total===count.notTaken));
  return {hasResults,columns,rows,includedKeys,included,excluded,total,consistent};
 }
+
+// Compact view uses the same disjoint partition as the detailed reconciliation.
+function compactCountBreakdown(x){
+ const students=x.hasResults?['completed','incomplete','notTaken',...(x.rows.unclassified.total?['unclassified']:[])].map(k=>[k,x.rows[k].total]):[['registered',x.included.total]];
+ const extra=x.rows.extra,blank=x.rows.blank;
+ const excluded=[['extraSpare',extra.total-extra.regular],['extraOther',extra.regular],...(x.hasResults?[['blankUnknown',blank.unknown],['blankUnused',blank.unused],['blankReview',blank.review]]:[['blankSpare',blank.spare]]),['blankOther',blank.regular]];
+ const spare=x.hasResults?['known','unknown','unused','review'].map(k=>[k,x.total[k]]):[['spareRegistered',x.included.spare+x.rows.extra.spare],['blankSpare',blank.spare]];
+ const sum=ls=>ls.reduce((n,[,v])=>n+v,0),spareTotal=x.total.total-x.total.regular;
+ return {students,excluded,spare,spareTotal,studentsOK:sum(students)===x.included.total,excludedOK:sum(excluded)===x.excluded.total,spareOK:sum(spare)===spareTotal};
+}
