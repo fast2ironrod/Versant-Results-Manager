@@ -72,24 +72,26 @@ function setup(){
  const items=[...groups].sort((a,b)=>a[1].localeCompare(b[1],'ja'));
  options($('filter'),items,true);options($('classOut'),items,false);
  options($('teacher'),[...new Set(data.roster.map(r=>r.teacher).filter(Boolean))].sort().map(x=>[x,x]),true);
- $('out').hidden=false;render();
+ $('out').hidden=false;renderExportColumns();render();
 }
-const columnChoices=new Map();
+const columnChoices=new Map(),exportChoices=new Map();
+function defaultColumns(t,headers){return headers.map((_,i)=>i).filter(i=>t!=='students'||i<8||i===headers.length-1)}
+function hiddenColumns(t,headers,choices){return choices.get(t)||new Set(headers.map((_,i)=>i).filter(i=>!defaultColumns(t,headers).includes(i)))}
 function visibleColumns(headers){
- const hidden=columnChoices.get(tab)||new Set();
+ const hidden=hiddenColumns(tab,headers,columnChoices);
  return headers.map((_,i)=>i).filter(i=>!hidden.has(i));
 }
 function renderColumns(headers){
  const el=$('columnChoices');el.replaceChildren();
- const hidden=columnChoices.get(tab)||new Set();columnChoices.set(tab,hidden);
+ const hidden=hiddenColumns(tab,headers,columnChoices);columnChoices.set(tab,hidden);
  headers.forEach((name,i)=>{
   const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=!hidden.has(i);
   check.onchange=()=>{if(!check.checked&&visibleColumns(headers).length===1){check.checked=true;return}if(check.checked)hidden.delete(i);else hidden.add(i);render()};
   label.append(check,document.createTextNode(name));el.append(label);
  });
- $('showAllColumns').onclick=()=>{columnChoices.delete(tab);render()};
+ $('showAllColumns').onclick=()=>{columnChoices.set(tab,new Set());render()};
  $('basicColumns').onclick=()=>{
-  const preferred=tab==='students'?headers.map((_,i)=>i).filter(i=>i<8||/Overall/.test(headers[i])||i===headers.length-1):tab==='rows'?[1,3,5,6,9,10,11,17]:['unknown','allResults'].includes(tab)?[0,1,2,3,4,5,7,8,9,15]:headers.map((_,i)=>i);
+  const preferred=tab==='students'?defaultColumns(tab,headers):tab==='rows'?[1,3,5,6,9,10,11,17]:['unknown','allResults'].includes(tab)?[0,1,2,3,4,5,7,8,9,15]:headers.map((_,i)=>i);
   columnChoices.set(tab,new Set(headers.map((_,i)=>i).filter(i=>!preferred.includes(i))));render();
  };
 }
@@ -111,21 +113,51 @@ function render(){
  $('log').textContent=logs.map(x=>x.f+' / '+x.sh+' : '+(x.skip?tr('ヘッダーなし・スキップ','Skipped: no header'):x.empty?tr('データなし','No records'):tr('ヘッダー行 ','Header row ')+x.row+' / '+x.count)).join('\n');
 }
 function safeSheet(n,wb){const base=s(n).replace(/[:\\\/?*\[\]]/g,'_').slice(0,31)||'Sheet';let name=base,i=2;while(wb.SheetNames.some(x=>x.toLowerCase()===name.toLowerCase())){const suf='_'+i++;name=base.slice(0,31-suf.length)+suf}return name}
-function append(wb,t,rows,name){const [heads,row]=schema(t),ws=XLSX.utils.aoa_to_sheet([heads,...rows.map(row)]);ws['!cols']=heads.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...rows.slice(0,100).map(r=>s(row(r)[i]).length+2)))}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))}
+function exportColumns(t,headers){const hidden=hiddenColumns(t,headers,exportChoices);return headers.map((_,i)=>i).filter(i=>!hidden.has(i))}
+function renderExportColumns(){
+ const types=data.hasResults?['students','rows','roster','unknown','allResults','issues','classes']:['roster','issues'];
+ options($('exportType'),types.map(t=>[t,tr(...names[t])]),false);
+ const t=$('exportType').value,[headers]=schema(t),hidden=hiddenColumns(t,headers,exportChoices),el=$('exportColumnChoices');
+ exportChoices.set(t,hidden);el.replaceChildren();
+ headers.forEach((name,i)=>{
+  const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=!hidden.has(i);
+  check.onchange=()=>{if(!check.checked&&exportColumns(t,headers).length===1){check.checked=true;return}if(check.checked)hidden.delete(i);else hidden.add(i)};
+  label.append(check,document.createTextNode(name));el.append(label);
+ });
+ $('exportAll').onclick=()=>{exportChoices.set(t,new Set());renderExportColumns()};
+ $('exportDefault').onclick=()=>{exportChoices.delete(t);renderExportColumns()};
+ $('exportFromScreen').onclick=()=>{exportChoices.set(t,new Set(hiddenColumns(t,headers,columnChoices)));renderExportColumns()};
+}
+function append(wb,t,rows,name){
+ const [heads,row]=schema(t),cols=exportColumns(t,heads),headers=cols.map(i=>heads[i]),values=rows.map(r=>{const v=row(r);return cols.map(i=>v[i])});
+ const ws=XLSX.utils.aoa_to_sheet([headers,...values]);ws['!cols']=headers.map((x,i)=>({wch:Math.min(45,Math.max(12,s(x).length+3,...values.slice(0,100).map(v=>s(v[i]).length+2)))}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,safeSheet(name||tr(...names[t]),wb))
+}
 function workbook(g=null,onlyRoster=false){
  const wb=XLSX.utils.book_new();for(const t of onlyRoster?['roster','issues']:data.hasResults?['students','rows','roster','unknown','allResults','issues','classes']:['roster','issues']){
   append(wb,t,data[t].filter(r=>g===null||group(r)===g));
  }return wb;
 }
 const cleanFile=x=>s(x).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)||'class';
+function classFilenames(groups,roster){
+ const used=new Set(['review_all.xlsx','versant_all.xlsx','merged_roster.xlsx']),out=new Map();
+ const clean=x=>s(x).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,80)||'Unknown';
+ const teachers=g=>[...new Set(roster.filter(r=>group(r)===g).map(r=>s(r.teacher)).filter(Boolean))].sort();
+ const counts=new Map();for(const [g] of groups){const names=teachers(g),base=clean(names.length?names.join('_'):tr('担当教員未設定','Unknown instructor'));counts.set(base.toLowerCase(),(counts.get(base.toLowerCase())||0)+1)}
+ for(const [g,label] of groups){
+  const names=teachers(g),base=clean(names.length?names.join('_'):tr('担当教員未設定','Unknown instructor'));
+  const stem=counts.get(base.toLowerCase())>1?base+'_'+clean(label):base;
+  let filename=stem+'_versant.xlsx',i=2;while(used.has(filename.toLowerCase()))filename=stem+'_'+i+++'_versant.xlsx';
+  used.add(filename.toLowerCase());out.set(g,filename);
+ }return out;
+}
 function saveBlob(blob,name){const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 async function download(){
  if(!data)return;const mode=$('mode').value;
  if(mode==='all'||mode==='roster'){XLSX.writeFile(workbook(null,mode==='roster'),mode==='roster'?'Merged_Roster.xlsx':'Versant_All.xlsx');return}
- const groups=[...new Map(data.roster.map(r=>[group(r),groupName(r)]))];
- if(mode==='class'){const g=$('classOut').value;XLSX.writeFile(workbook(g),'Versant_'+cleanFile(groups.find(x=>x[0]===g)?.[1])+'.xlsx');return}
+ const groups=[...new Map(data.roster.map(r=>[group(r),groupName(r)]))],filenames=classFilenames(groups,data.roster);
+ if(mode==='class'){const g=$('classOut').value;XLSX.writeFile(workbook(g),filenames.get(g)||'versant.xlsx');return}
  if(mode==='sheets'){const wb=XLSX.utils.book_new();for(const [g,name] of groups){for(const t of data.hasResults?['students','rows']:['roster'])append(wb,t,data[t].filter(r=>group(r)===g),name+'_'+tr(...names[t]))}if(data.hasResults){append(wb,'unknown',data.unknown);append(wb,'allResults',data.allResults)}append(wb,'issues',data.issues);XLSX.writeFile(wb,'Versant_By_Class.xlsx');return}
- if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();let i=1;for(const [g,name] of groups)zip.file(String(i++).padStart(3,'0')+'_'+cleanFile(name)+'.xlsx',XLSX.write(workbook(g),{bookType:'xlsx',type:'array'}));zip.file('Review_All.xlsx',XLSX.write(workbook(null,!data.hasResults),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
+ if(mode==='zip'){if(!window.JSZip)throw Error(tr('ZIPライブラリを読み込めません','ZIP library unavailable'));const zip=new JSZip();for(const [g] of groups)zip.file(filenames.get(g),XLSX.write(workbook(g),{bookType:'xlsx',type:'array'}));zip.file('Review_All.xlsx',XLSX.write(workbook(null,!data.hasResults),{bookType:'xlsx',type:'array'}));saveBlob(await zip.generateAsync({type:'blob'}),'Versant_By_Class.zip')}
 }
 function localize(){
  document.documentElement.lang=lang;document.querySelectorAll('[data-ja]').forEach(el=>{el.textContent=tr(el.dataset.ja,el.dataset.en)});
@@ -151,11 +183,12 @@ $('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true
  if(!merge&&!resultFiles.length)throw Error(tr('Versant受験結果を選択してください','Select Versant test results'));
  const input=await readFiles(rosterFiles,'roster'),base=merge?[]:input,extra=merge?input:[],results=merge?[]:await readFiles(resultFiles,'result');
  if(!base.length&&!extra.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
- raw={base,extra,results,hasResults:!merge};columnChoices.clear();rerun();tab=raw.hasResults?'students':'roster';$('mode').value=merge?'roster':'all';$('mode').onchange();setup();$('msg').textContent=tr('処理完了','Complete');
+ raw={base,extra,results,hasResults:!merge};columnChoices.clear();exportChoices.clear();rerun();tab=raw.hasResults?'students':'roster';$('mode').value=merge?'roster':'all';$('mode').onchange();setup();$('msg').textContent=tr('処理完了','Complete');
  }catch(e){$('msg').textContent=e.message;raw=null;data=null}finally{b.disabled=false}};
 $('reset').onclick=()=>{for(const id of ['roster','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false};
 document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
 for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
+$('exportType').onchange=renderExportColumns;
 $('mode').onchange=()=>{$('classOut').hidden=$('mode').value!=='class'};
 $('download').onclick=async()=>{const b=$('download');b.disabled=true;try{await download()}catch(e){$('msg').textContent=e.message}finally{b.disabled=false}};
 function applyGradeSettings(){
