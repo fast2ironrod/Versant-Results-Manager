@@ -175,14 +175,34 @@ function renderResultSummary(){
   {title:tr('② 除外行の内訳','② Excluded rows'),list:v.excluded,total:x.excluded.total,ok:v.excludedOK,kind:'excluded',unit:tr('行',' rows')},
   {title:tr('③ 予備TINの内訳','③ Spare TIN rows'),list:v.spare,total:v.spareTotal,ok:v.spareOK&&v.spareTotal===data.roster.filter(isSpareTIN).length,kind:'spare',unit:tr('行',' rows')}
  ];
+ const studentSpare=x.hasResults?studentSpareBreakdown(data.roster,data.students,raw.results):null;
  const grid=el('div','compact-group-grid');
  for(const g of groups){
   const box=el('section','compact-group '+g.kind),top=el('div','compact-group-top'),total=el('div','compact-group-total');
   total.append(el('strong','',fmt(g.total)),el('span','compact-unit',g.unit));top.append(el('div','compact-group-label',g.title),total);box.append(top);
   const list=el('div','compact-list');
-  for(const [k,n] of g.list){const [label,color]=labels[k],r=el('div','compact-list-row '+color+(n===0?' zero':'')),num=el('div','compact-list-num');num.append(el('strong','',fmt(n)));if(g.kind==='students'&&x.hasResults)num.append(el('small','',g.total?(100*n/g.total).toFixed(1)+'%':'—'));r.append(el('span','compact-list-label',label),num);list.append(r)}
+  for(const [k,n] of g.list){
+   const [label,color]=labels[k],r=el('div','compact-list-row '+color+(n===0?' zero':'')),num=el('div','compact-list-num');
+   num.append(el('strong','',fmt(n)));if(g.kind==='students'&&x.hasResults)num.append(el('small','',g.total?(100*n/g.total).toFixed(1)+'%':'—'));
+   r.append(el('span','compact-list-label',label),num);list.append(r);
+   if(g.kind==='students'&&studentSpare?.[k]){
+    const s=studentSpare[k],sub=el('div','student-spare-sub');
+    for(const [key,label] of [['used',tr('使用あり','Used')],['noActivity',tr('使用なし','No activity')],...(s.review?[['review',tr('要確認','Review')]]:[])]){
+     const cell=el('div','student-spare-cell '+key+(s[key]===0?' zero':''));
+     cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell);
+    }
+    sub.setAttribute('aria-label',tr('予備TIN使用状況（学生数）','Spare TIN activity (students)'));list.append(sub);
+    if(s.used+s.noActivity+s.review!==n)list.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
+   }
+  }
   const eq=el('div','compact-group-equation');eq.append(el('span','',g.list.map(([,n])=>fmt(n)).join(' + ')+' = '+fmt(g.total)),el('span',g.ok?'reconcile-ok':'reconcile-error',g.ok?tr('✓','✓'):tr('不一致','Mismatch')));
-  box.append(list,eq);if(g.kind==='spare')box.append(el('small','compact-reference',tr('①・②に含まれる予備TIN行の再集計。学生数には足しません。','A breakdown of spare rows already counted in ① and ②; do not add again.')));
+  box.append(list,eq);
+  if(g.kind==='students'&&studentSpare){
+   const s=studentSpare.total,t=el('div','student-spare-total');
+   t.append(el('span','',tr('予備TIN使用者（学生数）','Spare TIN users (students)')),el('strong','',fmt(s.used)),el('small','',tr('人','')));
+   box.append(t,el('small','compact-reference',tr('各行の小さい数字は予備TINの使用状況です。使用なし＝読み込んだ結果で使用形跡が確認できない学生。使用者不明のTINは本人に割り当てず、重複等は要確認に分類します。','Small numbers show student-level spare use. No activity means none confirmed in loaded results. Unidentified TINs are not assigned to students; ambiguous records are reviewed.')));
+  }
+  if(g.kind==='spare')box.append(el('small','compact-reference',tr('①・②に含まれる予備TIN行の再集計。学生数には足しません。','A breakdown of spare rows already counted in ① and ②; do not add again.')));
   grid.append(box);
  }
  summary.append(grid);
