@@ -86,6 +86,14 @@ const isSpareTIN=r=>/^(?:[←⇐⟵])?予備\(利用した場合学生証番号[
 // Shared evidence rule for the spare and unconfirmed-user reports.
 const tinActivity=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress|late[ _-]*hang[ _-]*up)$/i.test(key(r.status));
 const tinIdle=r=>/^(assigned|not started|unused|未受験|未開始|割当済み)$/i.test(key(r.status))||!s(r.status);
+// Four mutually exclusive spare categories; "unused" means no evidence in the loaded results.
+function spareTINCategory(r,rosterMatches,resultMatches){
+ if(!r.tin||rosterMatches!==1||resultMatches.length>1)return 'review';
+ if(resultMatches.some(tinActivity))return r.id?'known':'unknown';
+ if(resultMatches.some(x=>!tinIdle(x)))return 'review';
+ return 'unused';
+}
+const spareTINLabel=k=>({known:tr('予備TIN（使用者確認済み）','Spare TIN (user identified)'),unknown:tr('予備TIN（使用者不明）','Spare TIN (user unidentified)'),unused:tr('予備TIN（未使用）','Spare TIN (no activity found)'),review:tr('予備TIN（要確認）','Spare TIN (review)')})[k];
 function spareTINUsers(roster,results,issues){
  const current=new Map(),hits=new Map(),out=[];
  for(const r of roster)if(r.tin)add(current,r.tin,r);
@@ -100,8 +108,8 @@ function spareTINUsers(roster,results,issues){
   if(duplicate)notes.push(tr('名簿・受験結果のTIN重複','Duplicate roster or result TIN')+' ('+cs.length+'/'+rs.length+')');
   if(!r.id)notes.push(tr('学生証番号未確認','Student ID unconfirmed'));
   if(r.id&&!r.name)notes.push(tr('氏名未確認','Name unconfirmed'));
-  const state=duplicate?tr('要確認','Review'):evidence?tr('使用の形跡あり','Test activity'):otherStatus?tr('Status要確認','Check status'):tr('割当済・使用未確認','Assigned; use unconfirmed');
-  const item={course:r.course,cls:r.cls,teacher:r.teacher,tin,id:cs.length===1?r.id:'',name:cs.length===1?r.name:'',state,note:r.note,source:r.source,...resultValues(duplicate?null:hit),status:rs.length>1?tr('結果重複','Duplicate results'):hit?.status||'',flags:notes.join(' / '),used:evidence&&!duplicate};
+  const category=spareTINCategory(r,cs.length,rs),state=spareTINLabel(category);
+  const item={course:r.course,cls:r.cls,teacher:r.teacher,tin,id:cs.length===1?r.id:'',name:cs.length===1?r.name:'',state,category,note:r.note,source:r.source,...resultValues(duplicate?null:hit),status:rs.length>1?tr('結果重複','Duplicate results'):hit?.status||'',flags:notes.join(' / '),used:category==='known'||category==='unknown'};
   out.push(item);
   if(notes.length)issues.push({...item,type:tr('予備TIN照合要確認','Check spare TIN matching'),detail:notes.join(' / ')});
  }
@@ -133,14 +141,8 @@ function rosterCountBreakdown(roster,results=null){
  let spareBreakdown=null;
  if(results!==null){
   const rm=new Map(),tm=new Map();for(const r of roster)if(r.tin)add(tm,r.tin,r);for(const r of results)if(r.tin)add(rm,r.tin,r);
-  const classify=r=>{
-   const rs=rm.get(r.tin)||[];
-   if(!r.tin||(tm.get(r.tin)||[]).length!==1||rs.length>1)return 'review';
-   if(rs.some(tinActivity))return 'activity';
-   if(rs.some(x=>!tinIdle(x)))return 'review';
-   return 'noActivity';
-  };
-  const tally=rows=>{const x={activity:0,noActivity:0,review:0,total:rows.length};for(const r of rows)x[classify(r)]++;return x};
+  const classify=r=>spareTINCategory(r,(tm.get(r.tin)||[]).length,rm.get(r.tin)||[]);
+  const tally=rows=>{const x={known:0,unknown:0,unused:0,review:0,total:rows.length};for(const r of rows)x[classify(r)]++;return x};
   spareBreakdown=Object.fromEntries(Object.entries(spareRows).map(([k,rs])=>[k,tally(rs)]));
   spareBreakdown.total=tally([...spareRows.retained,...spareRows.extra,...spareRows.blank]);
  }
