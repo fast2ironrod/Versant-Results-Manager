@@ -26,11 +26,11 @@ function analysisRecords(d,mode){
 function analysisGroups(records,metric,grouping){
  const grouped=new Map();
  for(const r of records){
-  const name=grouping==='class'?groupName(r):grouping==='course'?r.course:grouping==='teacher'?r.teacher:grouping==='delivery'?r.delivery:tr('全体','Overall');
+  const name=cmLabel(r,grouping)??(grouping==='class'?groupName(r):grouping==='course'?r.course:grouping==='teacher'?r.teacher:grouping==='delivery'?r.delivery:tr('全体','Overall'));
   add(grouped,name||tr('不明','Unknown'),r);
  }
  const stats=(name,rs)=>{const values=rs.map(r=>score(r[metric])).filter(x=>x!==null);return {name,total:rs.length,missing:rs.length-values.length,values,...describe(values)}};
- return {total:stats(tr('全体','Overall'),records),groups:[...grouped].sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([name,rs])=>stats(name,rs))};
+ return {total:stats(tr('全体','Overall'),records),groups:[...grouped].sort((a,b)=>cmCompare(a[0],b[0],grouping)).map(([name,rs])=>stats(name,rs))};
 }
 function statRows(result){
  const headings=[tr('グループ','Group'),'N',tr('欠損','Missing'),tr('平均','Mean'),tr('標準偏差（標本）','Sample SD'),tr('最小','Min'),'Q1',tr('中央値','Median'),'Q3',tr('最大','Max'),'IQR',tr('下ひげ','Lower whisker'),tr('上ひげ','Upper whisker'),tr('外れ値数','Outliers')];
@@ -40,7 +40,7 @@ function statRows(result){
 }
 function analysisSelection(){
  const mode=$('statMode').value,metric=$('statMetric').value,grouping=$('statGroup').value,g=$('filter').value,t=$('teacher').value,delivery=$('statDelivery').value;
- const records=analysisRecords(data,mode).filter(r=>(!g||group(r)===g)&&(!t||s(r.teacher).split(' / ').includes(t))&&(!delivery||s(r.delivery)===delivery));
+ const records=analysisRecords(data,mode).filter(r=>(!g||group(r)===g)&&(!t||s(r.teacher).split(' / ').includes(t))&&(!delivery||s(r.delivery)===delivery)&&cmMatches(r));
  return {mode,metric,grouping,records,summary:analysisGroups(records,metric,grouping)};
 }
 function svgNode(tag,attrs={},txt){
@@ -83,10 +83,10 @@ function renderAnalysis(){
 }
 function exportAnalysis(){
  const a=analysisSelection(),wb=XLSX.utils.book_new(),label=metrics.find(([k])=>k===a.metric)[1];
- const meta=[[tr('項目','Metric'),label],[tr('集計対象','Unit'),$('statMode').selectedOptions[0].textContent],[tr('比較単位','Grouping'),$('statGroup').selectedOptions[0].textContent],[tr('クラス','Class'),$('filter').selectedOptions[0]?.textContent||''],[tr('担当教員','Teacher'),$('teacher').selectedOptions[0]?.textContent||''],['Delivery',$('statDelivery').selectedOptions[0]?.textContent||''],['Quartiles','Linear interpolation (inclusive)'],['SD','Sample (n-1)'],['Whiskers','1.5 × IQR']];
+ const meta=[[tr('項目','Metric'),label],[tr('集計対象','Unit'),$('statMode').selectedOptions[0].textContent],[tr('比較単位','Grouping'),$('statGroup').selectedOptions[0].textContent],[tr('クラス','Class'),$('filter').selectedOptions[0]?.textContent||''],[tr('担当教員','Teacher'),$('teacher').selectedOptions[0]?.textContent||''],['Delivery',$('statDelivery').selectedOptions[0]?.textContent||''],['Class master',cmState.active],['Level filter',$('statLevel').value||'All'],['Major filter',$('statMajor').value||'All'],['Quartiles','Linear interpolation (inclusive)'],['SD','Sample (n-1)'],['Whiskers','1.5 × IQR']];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(meta),'Settings');
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(statRows(a.summary)),'Statistics');
- const rows=[['Course','Class','Delivery','TIN','Overall CEFR',...metrics.map(([,label])=>label)],...a.records.map(r=>[r.course||'',r.cls||'',r.delivery||'',r.tin||'',r.cefr||'',...metrics.map(([k])=>score(r[k])??'')])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
+ const rows=[['Course','Class','Level','Major','Delivery','TIN','Overall CEFR',...metrics.map(([,label])=>label)],...a.records.map(r=>[r.course||'',r.cls||'',cmAttr(r,'level'),cmAttr(r,'major'),r.delivery||'',r.tin||'',r.cefr||'',...metrics.map(([k])=>score(r[k])??'')])];XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Analysis data');
  appendProfileExport(wb,a);
  appendBenchmarkExport(wb,a);
  appendInferenceExport(wb,a);
