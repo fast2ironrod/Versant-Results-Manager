@@ -102,7 +102,7 @@ function render(){
  document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===tab);b.textContent=tr(...names[b.dataset.tab])+(b.dataset.tab==='unknown'&&data.hasResults?' ('+new Set(data.unknown.map(r=>r.tin)).size+')':'');if(['unknown','allResults','analysis'].includes(b.dataset.tab))b.hidden=!data.hasResults});
  const isAnalysis=tab==='analysis';
  $('analysisPanel').hidden=!isAnalysis;$('columns').hidden=isAnalysis;$('tableWrap').hidden=isAnalysis;$('search').hidden=isAnalysis;$('incompleteWrap').hidden=isAnalysis;$('shown').hidden=isAnalysis;
- if(isAnalysis){renderAnalysis();return}
+ if(isAnalysis){updateAnalysisSection();return}
  const [headers,row]=schema(tab),q=key($('search').value).toLowerCase(),g=$('filter').value,t=$('teacher').value;
  const subset=data[tab].filter(r=>(!g||group(r)===g)&&(!t||tab==='classes'||s(r.teacher).split(' / ').includes(t))&&(!q||row(r).some(x=>key(x).toLowerCase().includes(q)))&&(!($('incomplete').checked&&tab==='students'&&data.hasResults)||!r.count||!!r.flags));
  const visible=visibleColumns(headers);renderColumns(headers);
@@ -226,6 +226,13 @@ function applyGradeSettings(){
 $('gradeApply').onclick=applyGradeSettings;
 $('gradeDefault').onclick=()=>{$('gradeMatched').value='10';$('gradeUnmatched').value='0';applyGradeSettings()};
 for(const id of ['gradeMatched','gradeUnmatched'])$(id).oninput=()=>{$('gradeMessage').textContent=tr('変更後は「適用」を押してください。','Click Apply to use the new values.')};
-for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin'])$(id).onchange=renderAnalysis;
+function updateAnalysisSection(){
+ const v=$('analysisSection').value;
+ for(const [k,id] of [['distribution','distributionPanel'],['strength','strengthPanel'],['comparison','comparisonPanel'],['relationships','relationshipPanel']])$(id).hidden=v!==k;
+ $('statMetricWrap').hidden=v!=='distribution';renderAnalysis();
+}
+$('analysisSection').onchange=updateAnalysisSection;
+for(const id of ['statMetric','statMode','statGroup','statDelivery','statBin','heatMode','profileDrill','scatterX','scatterY','profileTarget'])$(id).onchange=renderAnalysis;
+for(const [id,chart] of [['profileBarsExport','profileBars'],['profileGapExport','profileGap'],['profileRadarExport','profileRadar'],['profileBoxesExport','profileBoxes'],['profileScatterExport','profileScatter'],['profileTargetExport','profileTargetPlot']])$(id).onclick=()=>exportChart(chart);
 $('statExport').onclick=exportAnalysis;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
 localize();
