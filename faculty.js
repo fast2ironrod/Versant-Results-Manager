@@ -37,13 +37,48 @@ function facultyGap(c){
 }
 function facultyHeaders(){return ['Metric','N',tr('欠損','Missing'),tr('範囲外','Out of range'),tr('平均','Mean'),tr('中央値','Median'),tr('標本SD','Sample SD'),tr('目標点','Target'),tr('平均−目標','Mean − target'),tr('到達N','Attained N'),tr('未達N','Below N'),tr('到達率 (%)','Attainment (%)')]}
 function facultyRow(r,c,fmt){return [r.label,r.n,r.missing,r.invalid,fmt(r.mean),fmt(r.median),fmt(r.sd),c.target,fmt(r.gap),r.attained,r.below,fmt(r.rate)]}
+function facultyClassGroups(c){
+ const m=new Map();c.records.filter(r=>s(r.cls)).forEach(r=>add(m,group(r),r));
+ return [...m].map(([id,rs])=>({id,name:groupName(rs[0]),course:rs[0].course||'',cls:rs[0].cls,stats:facultyStats(rs,c.target),records:rs.length})).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+}
+function facultyClassRows(c,groups,selected,metric){
+ const base={name:tr('学部全体','Faculty total'),stats:c.stats};
+ const cls=groups.find(g=>g.id===selected);
+ if(cls)return facultyMetrics.flatMap(k=>[base,cls].map(g=>({...g.stats.find(r=>r.k===k),rowLabel:g.stats.find(r=>r.k===k).label+' / '+g.name})));
+ return [base,...groups].map(g=>({...g.stats.find(r=>r.k===metric),rowLabel:g.name}));
+}
+function facultyClassChart(rows,title){
+ const w=1100,left=350,right=35,span=w-left-right,bottom=48+rows.length*38,h=bottom+100,svg=graphBase(w,h,title);
+ for(let j=0;j<=4;j++){const x=left+j*span/4;svg.append(svgNode('line',{x1:x,x2:x,y1:38,y2:bottom,stroke:'#dce4eb'}),svgNode('text',{x,y:bottom+16,'text-anchor':'middle',fill:'#526779'},j*25+'%'))}
+ rows.forEach((r,i)=>{const y=46+i*38,full=r.rowLabel+' (n='+r.n+')',short=full.length>38?full.slice(0,37)+'…':full,lab=svgNode('text',{x:left-10,y:y+17,'text-anchor':'end',fill:'#18344d'},short);lab.append(svgNode('title',{},full));svg.append(lab);if(!r.n){svg.append(svgNode('text',{x:left+8,y:y+17,fill:'#526779'},'—'));return}let x=left;
+ r.counts.forEach((n,j)=>{if(!n)return;const pct=n/r.n*100,bw=span*n/r.n,rect=svgNode('rect',{x,y,width:bw,height:26,fill:facultyColors[j],stroke:'#fff','stroke-width':.5});rect.append(svgNode('title',{},full+' / '+facultyLevels[j][0]+': '+n+' ('+pFmt(pct)+'%)'));svg.append(rect);if(bw>=42)svg.append(svgNode('text',{x:x+bw/2,y:y+17,'text-anchor':'middle','font-size':11,fill:[0,1,6,7,8,9].includes(j)?'#fff':'#192c38'},pct.toFixed(1)+'%'));x+=bw});
+ });
+ facultyLevels.forEach(([label],i)=>{const x=35+(i%5)*210,y=bottom+44+Math.floor(i/5)*26;svg.append(svgNode('rect',{x,y:y-12,width:17,height:13,fill:facultyColors[i]}),svgNode('text',{x:x+24,y,fill:'#18344d'},label))});return svg;
+}
+function renderFacultyClasses(c){
+ const groups=facultyClassGroups(c);options($('facultyClass'),groups.map(g=>[g.id,g.name]),true);
+ $('facultyClass').options[0].textContent=tr('全クラス比較','Compare all classes');
+ const selected=$('facultyClass').value,metric=$('facultyClassMetric').value;
+ $('facultyClassMetric').disabled=!!selected;
+ const rows=facultyClassRows(c,groups,selected,metric),label=metrics.find(([k])=>k===metric)[1];
+ $('facultyClassSummary').textContent=tr('クラス数','Classes')+': '+groups.length+' / '+tr('クラス不明（学部全体にのみ含む）','Unassigned records (faculty total only)')+': '+c.records.filter(r=>!s(r.cls)).length;
+ $('facultyClassChart').replaceChildren(facultyClassChart(rows,selected?tr('選択クラスと学部全体：技能別CEFR','Selected class vs faculty: CEFR by metric'):tr('クラス別CEFR分布','CEFR distribution by class')+' — '+label));
+ pTable('facultyClassTable',[tr('対象','Group'),'N',tr('欠損','Missing'),tr('範囲外','Out of range'),...facultyLevels.map(([name])=>name)],rows.map(r=>[r.rowLabel,r.n,r.missing,r.invalid,...r.counts.map(n=>n+' ('+(r.n?pFmt(100*n/r.n)+'%':'—')+')')]));
+}
+function appendFacultyClassExport(wb,c){
+ const groups=facultyClassGroups(c),rows=[['Scope','All loaded classes; same attempt mode and Delivery as faculty analysis; class/instructor filters ignored'],['Attempt mode',c.mode],['Delivery',c.delivery||'All'],['Unassigned records (faculty total only)',c.records.filter(r=>!s(r.cls)).length],[],['Course','Class','Metric','Records','Valid N','Missing','Out of range',...facultyLevels.map(([n])=>n+' N'),...facultyLevels.map(([n])=>n+' %')],...groups.flatMap(g=>g.stats.map(r=>[g.course,g.cls,r.label,g.records,r.n,r.missing,r.invalid,...r.counts,...r.counts.map(n=>r.n?pRound(100*n/r.n):'')]))];
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Class CEFR');
+}
+
 function renderFaculty(a){
  const c=facultyContext(a);$('facultySummary').textContent=tr('集計対象（学部全体の受験記録）','Faculty-wide attempt records')+': '+c.records.length+' / '+tr('目標','Target')+': '+c.level+' (GSE '+c.target+')';
  $('facultyDistribution').replaceChildren(facultyDistribution(c));$('facultyAttainment').replaceChildren(facultyAttainment(c));$('facultyGap').replaceChildren(facultyGap(c));
  pTable('facultyTable',facultyHeaders(),c.stats.map(r=>facultyRow(r,c,pFmt)));
  pTable('facultyCefrTable',['Metric','N',...facultyLevels.map(([name])=>name)],c.stats.map(r=>[r.label,r.n,...r.counts.map(n=>n+' ('+(r.n?pFmt(100*n/r.n)+'%':'—')+')')]));
+ renderFacultyClasses(c);
 }
 function appendFacultyExport(wb,a){
  const c=facultyContext(a),rows=[['Scope','All loaded eligible records before class/instructor filters'],['Attempt mode',c.mode],['Delivery',c.delivery||'All'],['Target level (illustrative unless institution adopted)',c.level],['Target GSE',c.target],['Records',c.records.length],['CEFR mapping','GSE 10–90; lower boundaries inclusive; per-metric valid-score denominator'],...facultySources.map(url=>['Source',url]),[],facultyHeaders(),...c.stats.map(r=>facultyRow(r,c,pRound)),[],['Metric','Valid N',...facultyLevels.map(([n])=>n+' N'),...facultyLevels.map(([n])=>n+' %')],...c.stats.map(r=>[r.label,r.n,...r.counts,...r.counts.map(n=>r.n?pRound(100*n/r.n):'')])];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Faculty attainment');
+ appendFacultyClassExport(wb,c);
 }
