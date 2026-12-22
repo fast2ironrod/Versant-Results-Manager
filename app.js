@@ -98,7 +98,7 @@ function renderColumns(headers){
   columnChoices.set(tab,new Set(headers.map((_,i)=>i).filter(i=>!preferred.includes(i))));render();
  };
 }
-function renderResultSummary(){
+function renderDetailedResultSummary(target){
  const x=unifiedCountBreakdown(data.roster,data.students,data.hasResults?raw.results:null),fmt=n=>Number(n).toLocaleString(lang==='ja'?'ja-JP':'en-US');
  const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
  const summary=el('div','student-summary unified-summary'),head=el('div','student-summary-heading');
@@ -142,7 +142,58 @@ function renderResultSummary(){
  details.append(el('p','',tr('TIN使用者未確認：','Unconfirmed TIN users: ')+fmt(u.total)+tr(' 件 ＝ 名簿内予備 ',' = roster spare ')+fmt(u.spare)+tr(' ＋ 名簿内その他 ',' + roster other ')+fmt(u.other)+tr(' ＋ 名簿外 ',' + outside roster ')+fmt(u.outside)+tr(' ＋ 重複 ',' + duplicate ')+fmt(u.ambiguous)));
  }
  details.append(el('p','muted',tr('要確認一覧：','Review issues: ')+fmt(data.issues.length)+tr(' 件（指摘件数。学生・TINと重複するため合計には加えません。）',' (issue count; may overlap student/TIN counts.)')));
- summary.append(details);$('stats').replaceChildren(summary);
+ summary.append(details);target.replaceChildren(summary);
+}
+function renderResultSummary(){
+ const root=$('stats'),wasOpen=!!root.querySelector('.compact-details')?.open,x=unifiedCountBreakdown(data.roster,data.students,data.hasResults?raw.results:null),v=compactCountBreakdown(x),fmt=n=>Number(n).toLocaleString(lang==='ja'?'ja-JP':'en-US');
+ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+ const summary=el('div','student-summary compact-summary'),head=el('div','student-summary-heading');
+ head.append(el('div','student-summary-label',tr('学生数の照合','Student count reconciliation')),el('span','muted',tr('全体（絞り込み前）','Before filters')));summary.append(head);
+ const formula=el('div','compact-formula'),term=(label,n,unit,kind)=>{const e=el('div','compact-term '+kind),num=el('div','compact-number');num.append(el('strong','',fmt(n)),el('span','compact-unit',unit));e.append(el('div','compact-term-label',label),num);return e};
+ formula.append(term(tr('統合名簿 総行数','Merged roster rows'),x.total.total,tr('行',' rows'),'roster'),el('span','compact-operator','−'),term(tr('学生数から除外','Excluded rows'),x.excluded.total,tr('行',' rows'),'excluded'),el('span','compact-operator','＝'),term(tr('学生数','Students'),data.students.length,tr('人',''),'students'),el('span',x.consistent&&v.excludedOK?'reconcile-ok':'reconcile-error',x.consistent&&v.excludedOK?tr('✓ 一致','✓ Matches'):tr('不一致','Mismatch')));summary.append(formula);
+ const labels={
+  completed:[tr('受験済み（完了）','Completed'),'done'],
+  incomplete:[tr('受験未完了（照合済み）','Incomplete (matched)'),'warn'],
+  notTaken:[tr('未受験（未照合）','Not taken (unmatched)'),'danger'],
+  unclassified:[tr('学生集計との不一致','Unclassified'),'danger'],
+  registered:[tr('学生数に算入','Counted students'),''],
+  extraSpare:[tr('追加行（予備TIN）','Extra spare rows'),''],
+  extraOther:[tr('追加行（その他）','Extra other rows'),''],
+  blankUnknown:[tr('使用者不明の予備TIN','Unidentified spare TIN'),'danger'],
+  blankUnused:[tr('未使用の予備TIN（IDなし）','Unused spare (no ID)'),''],
+  blankReview:[tr('要確認の予備TIN（IDなし）','Spare review (no ID)'),'warn'],
+  blankSpare:[tr('予備TIN（IDなし）','Spare (no ID)'),''],
+  blankOther:[tr('学生証番号なし（その他）','Other rows without ID'),'warn'],
+  known:[tr('使用者確認済み','User identified'),'done'],
+  unknown:[tr('使用者不明','User unidentified'),'danger'],
+  unused:[tr('未使用','No activity found'),''],
+  review:[tr('要確認','Review'),'warn'],
+  spareRegistered:[tr('学生証番号あり','ID registered'),'']
+ };
+ const groups=[
+  {title:tr('① 学生数の内訳','① Students'),list:v.students,total:x.included.total,ok:v.studentsOK&&x.included.total===data.students.length,kind:'students',unit:tr('人','')},
+  {title:tr('② 除外行の内訳','② Excluded rows'),list:v.excluded,total:x.excluded.total,ok:v.excludedOK,kind:'excluded',unit:tr('行',' rows')},
+  {title:tr('③ 予備TINの内訳','③ Spare TIN rows'),list:v.spare,total:v.spareTotal,ok:v.spareOK&&v.spareTotal===data.roster.filter(isSpareTIN).length,kind:'spare',unit:tr('行',' rows')}
+ ];
+ const grid=el('div','compact-group-grid');
+ for(const g of groups){
+  const box=el('section','compact-group '+g.kind),top=el('div','compact-group-top'),total=el('div','compact-group-total');
+  total.append(el('strong','',fmt(g.total)),el('span','compact-unit',g.unit));top.append(el('div','compact-group-label',g.title),total);box.append(top);
+  const list=el('div','compact-list');
+  for(const [k,n] of g.list){const [label,color]=labels[k],r=el('div','compact-list-row '+color+(n===0?' zero':'')),num=el('div','compact-list-num');num.append(el('strong','',fmt(n)));if(g.kind==='students'&&x.hasResults)num.append(el('small','',g.total?(100*n/g.total).toFixed(1)+'%':'—'));r.append(el('span','compact-list-label',label),num);list.append(r)}
+  const eq=el('div','compact-group-equation');eq.append(el('span','',g.list.map(([,n])=>fmt(n)).join(' + ')+' = '+fmt(g.total)),el('span',g.ok?'reconcile-ok':'reconcile-error',g.ok?tr('✓','✓'):tr('不一致','Mismatch')));
+  box.append(list,eq);if(g.kind==='spare')box.append(el('small','compact-reference',tr('①・②に含まれる予備TIN行の再集計。学生数には足しません。','A breakdown of spare rows already counted in ① and ②; do not add again.')));
+  grid.append(box);
+ }
+ summary.append(grid);
+ if(x.hasResults){
+  const n=x.total.unknown,p=el('div','compact-pending '+(n?'pending':'clear'));
+  p.append(el('span','',tr('予備TIN 使用者不明','Unidentified spare TIN users')),el('strong','',fmt(n)),el('span','',n?tr('件 — 担当教員への確認が必要（目標0件）',' — confirm with instructors (target 0)'):tr('件（目標達成）',' — target met')));
+  if(n){const b=el('button','compact-link',tr('使用者未確認一覧','Unconfirmed users'));b.type='button';b.onclick=()=>{tab='unknown';render()};p.append(b)}summary.append(p);
+ }
+ const details=el('details','compact-details');details.open=wasOpen;details.append(el('summary','',tr('詳細なクロス集計・その他の確認事項','Detailed cross-tab and review counts')));const target=el('div','compact-detail-target');details.append(target);summary.append(details);
+ // Keep detailed table available but out of the main view.
+ renderDetailedResultSummary(target);root.replaceChildren(summary);
 }
 function render(){
  if(!data)return;
