@@ -234,6 +234,22 @@ function renderResultSummary(){
   registration.append(rate(row(tr('予備TIN登録済み学生','Students with registered spare TIN'),retry.allocated,'done'),tr('予備TIN登録率（学生）','Spare registration rate (students)'),retry.allocationRate,retry.allocated,retry.students));
   registration.append(el('small','compact-reference',tr('学生単位の参考情報（上のTIN件数には加算しない）。','Student-level reference; not included in the TIN totals above.')));spare.append(registration);
   spare.append(el('small','compact-reference',tr('配布確認＝受験の形跡または名簿への学生証番号登録。Assigned等の未開始状態だけでは配布を確認しません。使用者不明の記録は学生数に加算しません。','Allocation is confirmed by test activity or student ID registration. Assigned/idle status alone is not evidence. Unidentified records are not added to student counts.')));
+  const errors=incompleteStatusBreakdown(data.roster,raw.results),ep=el('section','status-breakdown-panel'),eh=el('div','status-breakdown-heading'),en=el('div','status-breakdown-count');
+  en.append(el('strong','',fmt(errors.totals.total)),el('small','',tr('件',' TINs')));
+  eh.append(el('span','',tr('エラー・未完了の内訳（Status別）','Error / incomplete status breakdown')),en);ep.append(eh);
+  if(errors.rows.length){
+   const table=el('table','status-breakdown-table'),thead=el('thead'),hr=el('tr'),body=el('tbody'),foot=el('tfoot'),showOther=errors.totals.unclassified>0;
+   for(const l of ['Status',tr('初回TIN','Initial TIN'),tr('予備TIN','Spare TIN'),...(showOther?[tr('区分不明','Unclassified')]:[]),tr('合計','Total')])hr.append(el('th','',l));
+   thead.append(hr);table.append(thead);
+   const keys=['initial','spare',...(showOther?['unclassified']:[]),'total'];
+   const appendStatus=(parent,label,r)=>{const line=el('tr');line.append(el('th','status-name',label));for(const k of keys)line.append(el('td',(k==='total'?'status-total ':'')+(r[k]===0?'status-zero':''),fmt(r[k])));parent.append(line)};
+   for(const r of errors.rows)appendStatus(body,r.status||tr('Statusなし','No status'),r);
+   appendStatus(foot,tr('合計','Total'),errors.totals);table.append(body,foot);const wrap=el('div','status-breakdown-scroll');wrap.append(table);ep.append(wrap);
+  }else ep.append(el('div','status-empty',tr('該当する記録はありません。','No relevant records.')));
+  if(errors.duplicateResults||errors.missingTIN)ep.append(el('small','reconcile-error',tr('集計外（要確認）：結果重複 '+fmt(errors.duplicateResults)+' TIN／TINなし '+fmt(errors.missingTIN)+' 行','Excluded for review: duplicate results '+fmt(errors.duplicateResults)+' TINs / missing TIN '+fmt(errors.missingTIN)+' rows')));
+  ep.append(el('small','compact-reference',tr('結果ファイルのStatusをTIN単位で集計。完了・未開始のみの記録は除外。In Progress等の未完了も含み、すべてが技術的エラーとは限りません。後に再受験で完了した学生の初回エラーも含みます。','Counts by TIN and recorded Status. Completed and idle-only records are excluded. Includes incomplete statuses such as In Progress, not necessarily technical errors. Initial errors are included even if a later retest was completed.')));
+  spare.append(ep);
+
  }else{
   for(const [k,n] of v.spare)tl.append(row(labels[k][0],n,labels[k][1]));
   spare.append(tl,eq(v.spare.map(r=>r[1]),merged.spareTotal,merged.consistent&&v.spare.reduce((n,r)=>n+r[1],0)===merged.spareTotal));
