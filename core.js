@@ -210,3 +210,27 @@ function studentSpareBreakdown(roster,students,results){
  }
  return out;
 }
+
+// For incomplete students, allocation is inferred from a uniquely identified spare row
+// in the returned roster, not from the presence of a test result.
+function studentSpareAllocation(roster,students){
+ const tm=new Map(),sp=new Map(),sk=r=>JSON.stringify([group(r),r.id]);
+ for(const r of roster){if(r.tin)add(tm,r.tin,r);if(r.id&&isSpareTIN(r))add(sp,sk(r),r)}
+ const out={allocated:0,initialOnly:0,review:0,total:0};
+ for(const st of students){
+  if(st.count>0||!st.hasMatchedResult)continue;
+  const rows=sp.get(sk(st))||[];
+  const k=rows.some(r=>r.tin&&(tm.get(r.tin)||[]).length===1)?'allocated':rows.length?'review':'initialOnly';
+  out[k]++;out.total++;
+ }
+ return out;
+}
+// Each spare category is shown once, with its total and its excluded subset.
+function mergedExclusionBreakdown(x){
+ const spareKeys=x.columns.filter(k=>k!=='regular');
+ const spare=spareKeys.map(k=>({key:k,total:x.total[k],excluded:x.excluded[k],included:x.included[k]}));
+ const other=[{key:'extraOther',excluded:x.rows.extra.regular},{key:'blankOther',excluded:x.rows.blank.regular}];
+ const sum=(ls,k)=>ls.reduce((n,r)=>n+r[k],0);
+ const spareTotal=sum(spare,'total'),spareExcluded=sum(spare,'excluded'),spareIncluded=sum(spare,'included'),otherExcluded=sum(other,'excluded');
+ return {spare,other,spareTotal,spareExcluded,spareIncluded,otherExcluded,excluded:spareExcluded+otherExcluded,consistent:spare.every(r=>r.total===r.excluded+r.included)&&spareTotal===spareExcluded+spareIncluded&&spareExcluded+otherExcluded===x.excluded.total};
+}
