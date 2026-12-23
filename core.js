@@ -274,3 +274,22 @@ function retryWorkflow(roster,students,results){
  out.finalRate=out.students?100*(out.initialCompleted+out.recovered+out.completionReview)/out.students:null;
  return out;
 }
+
+// Partition spare roster rows by their identified student's final status.
+// Unidentified or unlinked rows are kept separate, never assigned to a student.
+function integratedRetryBreakdown(roster,students,results){
+ const tm=new Map(),rm=new Map(),sm=new Map(),sk=r=>JSON.stringify([group(r),r.id]);
+ for(const r of roster)if(r.tin)add(tm,r.tin,r);
+ for(const r of results)if(r.tin)add(rm,r.tin,r);
+ for(const r of students)sm.set(sk(r),r);
+ const empty=()=>({completed:0,incomplete:0,unused:0,review:0,total:0});
+ const out={completed:empty(),incomplete:empty(),notTaken:empty(),unlinked:empty(),total:empty()};
+ for(const r of roster){
+  if(!isSpareTIN(r))continue;
+  const st=r.id?sm.get(sk(r)):null,rs=rm.get(r.tin)||[],cat=spareTINCategory(r,(tm.get(r.tin)||[]).length,rs);
+  const bucket=st?(st.count>0?'completed':st.hasMatchedResult?'incomplete':'notTaken'):'unlinked';
+  const k=cat==='review'||(!st&&r.id)?'review':cat==='unused'?'unused':rs.length===1&&completed(rs[0].status)?'completed':'incomplete';
+  for(const v of [out[bucket],out.total]){v[k]++;v.total++}
+ }
+ return out;
+}
