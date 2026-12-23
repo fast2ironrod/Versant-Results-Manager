@@ -176,9 +176,21 @@ function renderResultSummary(){
  const row=(label,n,cls='',child=false)=>{const r=el('div','compact-list-row '+cls+(n===0?' zero':'')+(child?' simple-child':'')),num=el('div','compact-list-num');num.append(el('strong','',fmt(n)));r.append(el('span','compact-list-label',label),num);return r};
  const eq=(values,total,ok)=>{const r=el('div','compact-group-equation');r.append(el('span','',values.map(fmt).join(' + ')+' = '+fmt(total)),el('span',ok?'reconcile-ok':'reconcile-error',ok?'✓':tr('不一致','Mismatch')));return r};
  const students=section(tr('① 学生数の内訳','① Students'),data.students.length,tr('人',' students'),'students'),sl=el('div','compact-list');
- const sr=retry?[[tr('初回TINで完了','Completed on initial TIN'),retry.initialCompleted,'done'],[tr('予備TINで完了','Recovered on spare TIN'),retry.recovered,'done'],...(retry.completionReview?[[tr('完了経路要確認','Completion route review'),retry.completionReview,'warn']]:[]),...v.students.filter(([k])=>k!=='completed').map(([k,n])=>[labels[k][0],n,labels[k][1]])]:[[tr('学生数に算入','Counted students'),data.students.length,'']];
- for(const [label,n,cls] of sr)sl.append(row(label,n,cls));
- const ss=sr.map(r=>r[1]);students.append(sl,eq(ss,data.students.length,v.studentsOK&&ss.reduce((n,x)=>n+x,0)===data.students.length));
+ const doneGroup=el('div','student-status-group done-group'),pendingGroup=el('div','student-status-group pending-group');
+ if(retry){
+  const completedRows=[[tr('初回TINで完了','Completed on initial TIN'),retry.initialCompleted,'done'],[tr('予備TINで完了','Recovered on spare TIN'),retry.recovered,'done'],...(retry.completionReview?[[tr('完了経路要確認','Completion route review'),retry.completionReview,'warn']]:[])];
+  const unconfirmedRows=v.students.filter(([k])=>k!=='completed').map(([k,n])=>[labels[k][0],n,labels[k][1]]);
+  const done=x.rows.completed.total,unconfirmed=unconfirmedRows.reduce((n,r)=>n+r[1],0);
+  doneGroup.append(row(tr('受験完了（本人確認済み）','Completed (student identified)'),done,'done'));
+  for(const [label,n,cls] of completedRows)doneGroup.append(row(label,n,cls,true));
+  pendingGroup.append(row(tr('受験完了未確認','Completion not yet confirmed'),unconfirmed,'danger'));
+  for(const [label,n,cls] of unconfirmedRows)pendingGroup.append(row(label,n,cls,true));
+  sl.append(doneGroup,pendingGroup);
+  students.append(sl,eq([done,unconfirmed],data.students.length,v.studentsOK&&done+unconfirmed===data.students.length&&completedRows.reduce((n,r)=>n+r[1],0)===done));
+ }else{
+  sl.append(row(tr('学生数に算入','Counted students'),data.students.length));
+  students.append(sl,eq([data.students.length],data.students.length,v.studentsOK));
+ }
  const spare=section(tr('② 予備TINの内訳','② Spare TINs'),merged.spareTotal,tr('件',' rows'),'spare'),tl=el('div','compact-list');
  if(retry){
   const d=spareAllocationSummary(data.roster,raw.results);
@@ -190,9 +202,9 @@ function renderResultSummary(){
   for(const [l,n] of [[tr('再受験完了','Retest completed'),retry.unknownCompletedTIN],[tr('再受験未完了','Retest incomplete'),retry.unknownIncompleteTIN]]){
    const b=el('div','student-spare-cell');b.append(el('span','',l),el('strong','',fmt(n)));sub.append(b);
   }
-  pending.append(sub,el('small','compact-reference',tr('既存学生の再受験記録です。本人の特定までは上の学生数に加算しません。','Retest records of existing students; not added to the student counts above until identified.')));
+  pending.append(sub,el('small','compact-reference',tr('既存学生の再受験記録（件数）です。本人特定後に学生の受験状況を更新します。学生数の合計には加算しません。','Retest records of existing students (TIN rows). Student status is updated after identification; these rows are not added to student totals.')));
   if(d.unknownUser){const b=el('button','compact-link',tr('使用者未確認一覧','Unconfirmed users'));b.type='button';b.onclick=()=>{tab='unknown';render()};pending.append(b)}
-  students.append(pending);
+  pendingGroup.append(pending);
   tl.append(row(tr('配布確認済み','Confirmed allocation'),d.confirmed,'done'));
   for(const [l,n,cls] of [[tr('受験完了・使用者確認済み','Completed; user identified'),d.completed,'done'],[tr('受験未完了・使用者確認済み','Incomplete; user identified'),d.incomplete,'warn'],[tr('使用者不明（①参照）','User unidentified (see ①)'),d.unknownUser,'danger'],[tr('名簿登録あり・受験履歴なし','Roster registration; no activity'),d.registeredNoActivity,'']]){
    const r=row(l,n,cls,true);if(cls==='danger')r.classList.add('simple-unknown');tl.append(r);
