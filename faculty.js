@@ -73,7 +73,7 @@ function facultyAlignedChart(rows,title,showTests=false){
   label.append(svgNode('title',{},full));svg.append(label,svgNode('text',{x:16,y:y+39,fill:'#526779','font-size':11},'N = '+r.n));
   if(showTests&&!r.isFaculty&&r.inference){
    const t=r.inference.omnibus;
-   svg.append(svgNode('text',{x:16,y:y+57,fill:t.adj!==null&&t.adj<.05?'#175b8c':'#526779','font-size':10},t.adj===null?tr('分布全体：検定不可','Overall: not testable'):tr('分布全体 p補正=','Overall adj. p=')+iP(t.adj)+iStars(t.adj)));
+   svg.append(svgNode('text',{x:16,y:y+57,fill:t.adj!==null&&t.adj<.05?'#175b8c':'#526779','font-size':10},t.adj===null?tr('分布全体：検定不可','Overall: not testable'):tr('分布全体 ','Overall ')+(t.method==='monte-carlo'?'MC ':'χ² ')+tr('補正p=','adj. p=')+iP(t.adj)+iStars(t.adj)));
   }
   r.bands.forEach((b,j)=>{
    const x=left+j*cell,barX=x+8,barW=cell-16,group=svgNode('g',{'aria-label':full+' / '+b.label+': '+(b.pct===null?tr('データなし','No valid data'):b.n+' ('+pFmt(b.pct)+'%)')});
@@ -120,14 +120,54 @@ function cefrGammaQ(a,x){
  for(let j=1;j<=10000;j++){const an=-j*(j-a);b+=2;d=an*d+b;if(Math.abs(d)<1e-300)d=1e-300;c=b+an/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;const delta=d*c;h*=delta;if(Math.abs(delta-1)<1e-14)break}
  return Math.max(0,Math.min(1,Math.exp(-x+a*Math.log(x)-iLogGamma(a))*h));
 }
+// Conditional Monte Carlo Pearson test, fixing both margins.
+// Sequential hypergeometric draws generate the correct null table distribution.
+const cefrMCReplicates=49999,cefrMCCache=new Map();
+function cefrMCPearson(active,n,m,observed){
+ const N=n+m,draw=Math.min(n,m),cols=active.map(([x,y])=>x+y).sort((a,b)=>b-a);
+ const cacheKey=JSON.stringify([draw,cols,observed.toPrecision(14)]);
+ if(cefrMCCache.has(cacheKey))return cefrMCCache.get(cacheKey);
+ let seed=2166136261;for(const ch of JSON.stringify([draw,cols]))seed=Math.imul(seed^ch.charCodeAt(0),16777619)>>>0;
+ const initialSeed=seed;
+ const random=()=>{seed=(seed+0x6D2B79F5)>>>0;let t=seed;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296};
+ const stages=cols.map((K,i)=>({K,M:cols.slice(i).reduce((s,v)=>s+v,0),cache:new Map(),e:K*draw/N,f:K*(N-draw)/N}));
+ const sample=(stage,d)=>{
+  const {K,M,cache}=stage,lo=Math.max(0,d-(M-K)),hi=Math.min(d,K);
+  if(lo===hi)return lo;
+  let q=cache.get(d);
+  if(!q){
+   const mode=Math.max(lo,Math.min(hi,Math.floor((d+1)*(K+1)/(M+2)))),cdf=new Float64Array(hi-lo+1);
+   cdf[mode-lo]=1;
+   for(let x=mode;x<hi;x++)cdf[x+1-lo]=cdf[x-lo]*(K-x)*(d-x)/((x+1)*(M-K-d+x+1));
+   for(let x=mode;x>lo;x--)cdf[x-1-lo]=cdf[x-lo]*x*(M-K-d+x)/((K-x+1)*(d-x+1));
+   for(let j=1;j<cdf.length;j++)cdf[j]+=cdf[j-1];
+   q={lo,cdf,total:cdf[cdf.length-1]};cache.set(d,q);
+  }
+  const u=random()*q.total;let l=0,r=q.cdf.length-1;
+  while(l<r){const j=(l+r)>>>1;if(q.cdf[j]>u)r=j;else l=j+1}
+  return q.lo+l;
+ };
+ let exceed=0;const tolerance=1e-10*Math.max(1,observed);
+ for(let i=0;i<cefrMCReplicates;i++){
+  let d=draw,stat=0;
+  for(let j=0;j<stages.length;j++){
+   const st=stages[j],x=j===stages.length-1?d:sample(st,d);d-=x;
+   const delta=x-st.e;stat+=delta*delta*(1/st.e+1/st.f);
+  }
+  if(stat>=observed-tolerance)exceed++;
+ }
+ const p=(exceed+1)/(cefrMCReplicates+1),out={p,simulations:cefrMCReplicates,exceed,seed:initialSeed,mcSE:Math.sqrt(p*(1-p)/(cefrMCReplicates+1))};
+ if(cefrMCCache.size>=512)cefrMCCache.delete(cefrMCCache.keys().next().value);cefrMCCache.set(cacheKey,out);
+ return out;
+}
 function cefrOmnibus(a,b){
  const n=a.reduce((s,v)=>s+v,0),m=b.reduce((s,v)=>s+v,0),N=n+m,active=a.map((v,i)=>[v,b[i]]).filter(([x,y])=>x+y>0),df=active.length-1;
- const r={n,m,df,chi:null,v:null,p:null,adj:null,minExpected:null,smallExpected:null,reason:''};
+ const r={n,m,df,chi:null,v:null,p:null,adj:null,minExpected:null,smallExpected:null,reason:'',method:'none',simulations:0,exceed:null,seed:null,mcSE:null};
  if(!n||!m||df<1)return {...r,reason:'Insufficient variation or sample'};
  let chi=0,min=Infinity,small=0;
  for(const [x,y] of active){const e=(x+y)*n/N,f=(x+y)*m/N;chi+=(x-e)**2/e+(y-f)**2/f;min=Math.min(min,e,f);small+=Number(e<5)+Number(f<5)}
  const ratio=small/(2*active.length),ok=min>=1&&ratio<=.2;
- return {...r,chi,v:Math.sqrt(chi/N),minExpected:min,smallExpected:ratio,p:ok?cefrGammaQ(df/2,chi/2):null,reason:ok?'':'Sparse expected counts'};
+ return {...r,chi,v:Math.sqrt(chi/N),minExpected:min,smallExpected:ratio,method:ok?'chi-square':'monte-carlo',...(ok?{p:cefrGammaQ(df/2,chi/2)}:cefrMCPearson(active,n,m,chi))};
 }
 function cefrCounts(rs,k){
  const counts=facultyLevels.map(()=>0);for(const r of rs){const j=facultyLevel(score(r[k]));if(j>=0)counts[j]++}return counts;
@@ -157,12 +197,12 @@ function renderCEFRInference(ctx,selected,metric){
  const show=$('facultySignificance').checked,rows=cefrInferenceRows(ctx,selected,metric);
  $('facultyInferencePanel').hidden=!show;
  $('facultyInferenceNote').textContent=!ctx.valid?tr('有意差表示には、比較単位を全体以外にし、集計対象を最新・初回・最高Overallのいずれかにしてください。','Choose a grouping other than Overall and latest, first or best per student.'):tr('比較：表示グループ対、そのグループを除いた学部全体。Holm補正対象 ','Comparison: displayed group vs faculty excluding the entire group. Holm family: ')+ctx.family+tr(' 検定。学生ID不明・重複等で検定から除外 ',' tests. Excluded ambiguous or repeated records: ')+ctx.excluded+tr(' 件。','.');
- pTable('facultyOmnibusTable',[tr('対象','Group'),'Metric','N','N (rest)','χ²','df','Cramér’s V','p','Holm p',tr('判定','Status')],rows.map(t=>{const r=t.omnibus;return [t.name,t.label,r.n,r.m,pFmt(r.chi),r.df,pFmt(r.v),iP(r.p),iP(r.adj),r.reason==='Sparse expected counts'?tr('期待度数不足','Sparse expected counts'):r.reason?tr('検定不可','Not testable'):iStars(r.adj)||'n.s.']}));
+ pTable('facultyOmnibusTable',[tr('対象','Group'),'Metric','N','N (rest)','χ²','df','Cramér’s V',tr('検定方法','Method'),tr('反復数','Simulations'),'p','Holm p',tr('判定','Status')],rows.map(t=>{const r=t.omnibus;return [t.name,t.label,r.n,r.m,pFmt(r.chi),r.method==='monte-carlo'?'—':r.df,pFmt(r.v),r.method==='monte-carlo'?tr('モンテカルロ','Monte Carlo'):r.method==='chi-square'?'Pearson χ²':'—',r.simulations||'—',iP(r.p),iP(r.adj),r.reason?tr('比較人数または分布の変異不足','Insufficient sample or variation'):iStars(r.adj)||'n.s.']}));
  pTable('facultyBandTestTable',[tr('対象','Group'),'Metric','CEFR','N','N (rest)',tr('対象 %','Group %'),tr('その他 %','Rest %'),tr('割合差 (pp)','Difference (pp)'),'p','Holm p'],rows.flatMap(t=>t.bands.map(b=>[t.name,t.label,b.level,b.n,b.m,pFmt(b.ownPct),pFmt(b.restPct),pFmt(b.diff),iP(b.p),iP(b.adj)+iStars(b.adj)])));
 }
 function appendCEFRInferenceExport(wb,c,a){
- const ctx=cefrInference(c,a),meta=[['Comparison','Visible groups vs faculty excluding entire target group; same mode and Delivery'],['Correction','Holm across all calculable omnibus and band tests for visible groups and four metrics'],['Family tests',ctx.family],['Excluded records',ctx.excluded],['Status',ctx.valid?'OK':'Unsupported grouping or attempt mode'],['Omnibus','Pearson chi-square; omit if any expected count <1 or >20% expected counts <5'],['Band tests','Two-sided Fisher exact; band vs all other bands'],['Verification','New inferential sheet is not covered by existing R verification'],[]];
- const rows=[...meta,['Group','Metric','N','N rest','Chi-square','df','Cramer V','Minimum expected','Fraction expected <5','p','Holm p','Status'],...ctx.tests.map(t=>{const r=t.omnibus;return [t.name,t.label,r.n,r.m,r.chi??'',r.df,r.v??'',r.minExpected??'',r.smallExpected??'',r.p??'',r.adj??'',r.reason]}),[],['Group','Metric','CEFR','Group valid N','Rest valid N','Group band N','Rest band N','Group %','Rest %','Difference pp','p','Holm p'],...ctx.tests.flatMap(t=>t.bands.map(b=>[t.name,t.label,b.level,b.n,b.m,b.own,b.rest,b.ownPct??'',b.restPct??'',b.diff??'',b.p??'',b.adj??'']))];
+ const ctx=cefrInference(c,a),meta=[['Comparison','Visible groups vs faculty excluding entire target group; same mode and Delivery'],['Correction','Holm across all calculable omnibus and band tests for visible groups and four metrics'],['Family tests',ctx.family],['Excluded records',ctx.excluded],['Status',ctx.valid?'OK':'Unsupported grouping or attempt mode'],['Omnibus','Pearson chi-square; conditional Monte Carlo Pearson test with fixed row and column margins if any expected count <1 or >20% expected counts <5'],['Monte Carlo','49999 simulations; seeded PRNG; p=(exceedances+1)/(B+1); minimum raw p=0.00002; df not used for MC p; MC SE is approximate'],['Band tests','Two-sided Fisher exact; band vs all other bands'],['Verification','New inferential sheet is not covered by existing R verification'],[]];
+ const rows=[...meta,['Group','Metric','N','N rest','Chi-square','df','Cramer V','Minimum expected','Fraction expected <5','Method','Simulations','Exceedances','Seed','MC SE (raw p)','p','Holm p','Status'],...ctx.tests.map(t=>{const r=t.omnibus;return [t.name,t.label,r.n,r.m,r.chi??'',r.method==='monte-carlo'?'':r.df,r.v??'',r.minExpected??'',r.smallExpected??'',r.method,r.simulations||'',r.exceed??'',r.seed??'',r.mcSE??'',r.p??'',r.adj??'',r.reason]}),[],['Group','Metric','CEFR','Group valid N','Rest valid N','Group band N','Rest band N','Group %','Rest %','Difference pp','p','Holm p'],...ctx.tests.flatMap(t=>t.bands.map(b=>[t.name,t.label,b.level,b.n,b.m,b.own,b.rest,b.ownPct??'',b.restPct??'',b.diff??'',b.p??'',b.adj??'']))];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'CEFR significance');
 }
 function renderFacultyClasses(c,a){
