@@ -330,3 +330,23 @@ function pendingRetryBreakdown(roster,students,results){
  }
  return out;
 }
+
+// Report observed non-completed, non-idle Status values by TIN, not by student.
+// Keep ambiguous TINs and duplicate result records out of the status totals.
+function incompleteStatusBreakdown(roster,results){
+ const tm=new Map(),rm=new Map(),rows=new Map();
+ for(const r of roster)if(r.tin)add(tm,r.tin,r);
+ const relevant=r=>!completed(r.status)&&(!tinIdle(r)||tinActivity(r));
+ let missingTIN=0,duplicateResults=0;
+ for(const r of results){if(r.tin)add(rm,r.tin,r);else if(relevant(r))missingTIN++}
+ const totals={initial:0,spare:0,unclassified:0,total:0};
+ for(const [tin,hits] of rm){
+  if(!hits.some(relevant))continue;
+  if(hits.length!==1){duplicateResults++;continue}
+  const r=hits[0],matches=tm.get(tin)||[],kind=matches.length!==1?'unclassified':isSpareTIN(matches[0])?'spare':'initial';
+  const label=key(r.status).replace(/\s+/g,' '),k=label.toLowerCase();
+  if(!rows.has(k))rows.set(k,{status:label,initial:0,spare:0,unclassified:0,total:0});
+  const x=rows.get(k);x[kind]++;x.total++;totals[kind]++;totals.total++;
+ }
+ return {rows:[...rows.values()].sort((a,b)=>b.total-a.total||a.status.localeCompare(b.status)),totals,missingTIN,duplicateResults};
+}
