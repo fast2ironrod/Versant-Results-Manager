@@ -213,12 +213,12 @@ function studentSpareBreakdown(roster,students,results){
 
 // For incomplete students, allocation is inferred from a uniquely identified spare row
 // in the returned roster, not from the presence of a test result.
-function studentSpareAllocation(roster,students){
+function studentSpareAllocation(roster,students,state='incomplete'){
  const tm=new Map(),sp=new Map(),sk=r=>JSON.stringify([group(r),r.id]);
  for(const r of roster){if(r.tin)add(tm,r.tin,r);if(r.id&&isSpareTIN(r))add(sp,sk(r),r)}
  const out={allocated:0,initialOnly:0,review:0,total:0};
  for(const st of students){
-  if(st.count>0||!st.hasMatchedResult)continue;
+  if(st.count>0||(state==='notTaken'?st.hasMatchedResult:!st.hasMatchedResult))continue;
   const rows=sp.get(sk(st))||[];
   const k=rows.some(r=>r.tin&&(tm.get(r.tin)||[]).length===1)?'allocated':rows.length?'review':'initialOnly';
   out[k]++;out.total++;
