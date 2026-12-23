@@ -49,7 +49,7 @@ function facultyClassRows(c,groups,selected,metric){
 function facultyClassChart(rows,title){
  const w=1100,left=350,right=35,span=w-left-right,bottom=48+rows.length*38,h=bottom+100,svg=graphBase(w,h,title);
  for(let j=0;j<=4;j++){const x=left+j*span/4;svg.append(svgNode('line',{x1:x,x2:x,y1:38,y2:bottom,stroke:'#dce4eb'}),svgNode('text',{x,y:bottom+16,'text-anchor':'middle',fill:'#526779'},j*25+'%'))}
- rows.forEach((r,i)=>{const y=46+i*38;if(r.isFaculty)svg.append(svgNode('rect',{x:0,y:y-3,width:w,height:34,fill:'#e5f0fb'}));const full=r.rowLabel+' (n='+r.n+')',short=full.length>38?full.slice(0,37)+'…':full,lab=svgNode('text',{x:left-10,y:y+17,'text-anchor':'end',fill:'#18344d'},short);lab.append(svgNode('title',{},full));svg.append(lab);if(!r.n){svg.append(svgNode('text',{x:left+8,y:y+17,fill:'#526779'},'—'));return}let x=left;
+ rows.forEach((r,i)=>{const y=46+i*38;if(r.isFaculty)svg.append(svgNode('rect',{x:1.5,y:y-3,width:w-3,height:34,fill:'#e5f0fb',stroke:'#111','stroke-width':2.5}));const full=r.rowLabel+' (n='+r.n+')',short=full.length>38?full.slice(0,37)+'…':full,lab=svgNode('text',{x:left-10,y:y+17,'text-anchor':'end',fill:'#18344d'},short);lab.append(svgNode('title',{},full));svg.append(lab);if(!r.n){svg.append(svgNode('text',{x:left+8,y:y+17,fill:'#526779'},'—'));return}let x=left;
  r.counts.forEach((n,j)=>{if(!n)return;const pct=n/r.n*100,bw=span*n/r.n,rect=svgNode('rect',{x,y,width:bw,height:26,fill:facultyColors[j],stroke:'#fff','stroke-width':.5});rect.append(svgNode('title',{},full+' / '+facultyLevels[j][0]+': '+n+' ('+pFmt(pct)+'%)'));svg.append(rect);if(bw>=42)svg.append(svgNode('text',{x:x+bw/2,y:y+17,'text-anchor':'middle','font-size':11,fill:[0,1,6,7,8,9].includes(j)?'#fff':'#192c38'},pct.toFixed(1)+'%'));x+=bw});
  });
  facultyLevels.forEach(([label],i)=>{const x=35+(i%5)*210,y=bottom+44+Math.floor(i/5)*26;svg.append(svgNode('rect',{x,y:y-12,width:17,height:13,fill:facultyColors[i]}),svgNode('text',{x:x+24,y,fill:'#18344d'},label))});return svg;
@@ -93,6 +93,7 @@ function facultyAlignedChart(rows,title,showTests=false){
    svg.append(group);
   });
   svg.append(svgNode('line',{x1:0,x2:w,y1:y+rowH,y2:y+rowH,stroke:'#dfe6ed'}));
+  if(r.isFaculty)svg.append(svgNode('rect',{x:1.5,y:y+1.5,width:w-3,height:rowH-3,fill:'none',stroke:'#111','stroke-width':2.5,'pointer-events':'none'}));
  });
  svg.append(svgNode('text',{x:16,y:h-13,'font-size':11,fill:'#526779'},tr('0%は該当者なし、—は有効得点なし。欠損・範囲外は分母から除外。','0% = no records in band; — = no valid scores. Missing and out-of-range scores excluded.')));
  return svg;
