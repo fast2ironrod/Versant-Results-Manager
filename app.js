@@ -213,12 +213,11 @@ function renderResultSummary(){
   const [label,color]=labels[item.key]||[tr('予備TIN','Spare TIN'),''];
   line(label,item.total,'merged-category '+color+(item.key==='known'?' confirmed-spare-highlight':''));
  }
- line(tr('学生数に算入する予備TIN行','Spare rows counted as students'),merged.spareIncluded,'merged-subtract','−');
- line(tr('予備TIN除外行 小計','Excluded spare rows subtotal'),merged.spareExcluded,'merged-subtotal');
+ if(merged.spareIncluded)list.append(el('small','reconcile-error',tr('初回TINの名簿行がない学生が '+fmt(merged.spareIncluded)+' 人います。詳細なクロス集計を確認してください。','There are '+fmt(merged.spareIncluded)+' students without a non-spare roster row. Check the detailed cross-tab.')));
  list.append(el('div','merged-other-head',tr('その他の除外行（非予備TIN）','Other excluded rows (non-spare)')));
  for(const item of merged.other){const [label,color]=labels[item.key];line(label,item.excluded,color)}
  line(tr('除外行 合計','Excluded total'),merged.excluded,'merged-subtotal merged-grand-total');
- const eq=el('div','compact-group-equation');eq.append(el('span','',fmt(merged.spareTotal)+' − '+fmt(merged.spareIncluded)+' + '+merged.other.map(item=>fmt(item.excluded)).join(' + ')+' = '+fmt(x.excluded.total)),el('span',merged.consistent?'reconcile-ok':'reconcile-error',merged.consistent?'✓':tr('不一致','Mismatch')));
+ const eq=el('div','compact-group-equation');eq.append(el('span','',fmt(merged.spareTotal)+(merged.spareIncluded?' − '+fmt(merged.spareIncluded):'')+' + '+merged.other.map(item=>fmt(item.excluded)).join(' + ')+' = '+fmt(x.excluded.total)),el('span',merged.consistent?'reconcile-ok':'reconcile-error',merged.consistent?'✓':tr('不一致','Mismatch')));
  if(x.hasResults)list.append(el('small','compact-reference',tr('同じ緑色の項目は対応していますが、①は学生数、②はTIN行数です。1人が複数の予備TINを使うと件数は異なります。','Green highlights link related counts: ① counts students, ② counts TIN rows. Counts can differ when one student uses multiple spare TINs.')));
  box.append(list,eq);grid.append(box);summary.append(grid);
  if(x.hasResults){
