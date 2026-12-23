@@ -37,7 +37,52 @@ function historyContext(){
  const past=historyRecords(historyPast,mode),now=historyRecords(data,mode);
  const p=cmState.profiles.find(p=>p.name===$('historyMaster').value);
  const pm=new Map((p?.rows||[]).map(r=>[group(r),r])),nm=new Map(cmProfile().rows.map(r=>[group(r),r]));
- return {...historyCompute(past.rows,now.rows,type,g,pm,nm),past,now,type,g,mode,pastName:s($('historyPastName').value)||tr('過去','Past'),nowName:s($('historyNowName').value)||tr('今回','Current'),pastMaster:p?.name||'',nowMaster:cmProfile().name};
+ return {...historyCompute(past.rows,now.rows,type,g,pm,nm),individuals:historyIndividualRows(past.rows,now.rows,pm,nm),past,now,type,g,mode,pastName:s($('historyPastName').value)||tr('過去','Past'),nowName:s($('historyNowName').value)||tr('今回','Current'),pastMaster:p?.name||'',nowMaster:cmProfile().name};
+}
+// One row per unambiguous student ID; missing scores never become zero.
+function historyIndividualRows(past,now,pm,nm){
+ return historyPairs(past,now).map(p=>{
+  const before=pm.get(group(p.past))||{},after=nm.get(group(p.now))||{};
+  const skills=Object.fromEntries(metrics.map(([k])=>{const a=score(p.past[k]),b=score(p.now[k]);return [k,{past:a,now:b,delta:a!==null&&b!==null?b-a:null}]}));
+  return {id:key(p.now.id),name:s(p.now.name)||s(p.past.name),pastClass:groupName(p.past),nowClass:groupName(p.now),pastMajor:before.major||'',nowMajor:after.major||'',pastLevel:before.level||'',nowLevel:after.level||'',pastDate:p.past.date??'',nowDate:p.now.date??'',pastCEFR:s(p.past.cefr),nowCEFR:s(p.now.cefr),skills};
+ });
+}
+function historyIndividualSelection(ctx){
+ const metric=$('historyIndividualMetric').value,query=key($('historyIndividualSearch').value).toLowerCase(),g=$('historyIndividualGroup').value,sort=$('historyIndividualSort').value,rows=ctx.individuals.filter(r=>(!g||r.nowClass===g)&&(!query||[r.id,r.name,r.nowClass,r.pastClass,r.nowMajor,r.nowLevel].some(v=>key(v).toLowerCase().includes(query))));
+ rows.sort((a,b)=>{if(sort==='id')return a.id.localeCompare(b.id,undefined,{numeric:true});const x=a.skills[metric].delta,y=b.skills[metric].delta;if(x===null&&y===null)return a.id.localeCompare(b.id);if(x===null)return 1;if(y===null)return -1;return (sort==='up'?y-x:x-y)||a.id.localeCompare(b.id)});
+ return {rows,metric};
+}
+function historyIndividualDetail(ctx,rows){
+ const sel=$('historyIndividualStudent'),prev=sel.value;options(sel,rows.map(r=>[r.id,r.id+' / '+r.name]),false);
+ if(rows.some(r=>r.id===prev))sel.value=prev;
+ const r=rows.find(r=>r.id===sel.value)||rows[0],fmt=v=>v===null?'—':Number(v.toFixed(2)).toString(),delta=v=>v===null?'—':(v>0?'+':'')+fmt(v);
+ $('historyIndividualDetail').hidden=!r;
+ if(!r){$('historyIndividualSkillTable').replaceChildren();return}
+ $('historyIndividualIdentity').textContent=r.id+' / '+r.name+'　'+r.pastClass+' → '+r.nowClass;
+ pTable('historyIndividualSkillTable',['Metric',ctx.pastName,ctx.nowName,tr('得点差','Change')],metrics.map(([k,l])=>[l,fmt(r.skills[k].past),fmt(r.skills[k].now),delta(r.skills[k].delta)]));
+ const table=$('historyIndividualSkillTable');for(const row of Array.from(table.tBodies[0]?.rows||[])){const cell=row.cells[3],v=Number(cell.textContent);if(Number.isFinite(v))cell.className=v>0?'history-positive':v<0?'history-negative':''}
+}
+function historyRenderIndividuals(ctx){
+ const area=$('historyIndividuals');area.hidden=false;
+ const prev=$('historyIndividualGroup').value,groups=[...new Set(ctx.individuals.map(r=>r.nowClass))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+ options($('historyIndividualGroup'),groups.map(g=>[g,g]),true);if(groups.includes(prev))$('historyIndividualGroup').value=prev;
+ const {rows,metric}=historyIndividualSelection(ctx),fmt=v=>v===null?'—':Number(v.toFixed(2)).toString(),delta=v=>v===null?'—':(v>0?'+':'')+fmt(v);
+ const values=rows.map(r=>r.skills[metric].delta);
+ $('historyIndividualCount').textContent=tr('表示対象：','Shown: ')+rows.length+' / '+ctx.individuals.length+tr(' 人 ／ 上昇 ',' students / Up ')+values.filter(v=>v!==null&&v>0).length+tr(' ／ 同点 ',' / Same ')+values.filter(v=>v===0).length+tr(' ／ 低下 ',' / Down ')+values.filter(v=>v!==null&&v<0).length+tr(' ／ 欠損 ',' / Missing ')+values.filter(v=>v===null).length;
+ pTable('historyIndividualTable',[tr('学生証番号','Student ID'),tr('氏名','Name'),tr('過去クラス','Past class'),tr('今回クラス','Current class'),ctx.pastName,ctx.nowName,tr('得点差','Change')],rows.map(r=>[r.id,r.name,r.pastClass,r.nowClass,fmt(r.skills[metric].past),fmt(r.skills[metric].now),delta(r.skills[metric].delta)]));
+ const table=$('historyIndividualTable');
+ for(const [i,row] of Array.from(table.tBodies[0]?.rows||[]).entries()){
+  const b=document.createElement('button');b.type='button';b.className='history-student-link';b.textContent=rows[i].id;b.onclick=()=>{$('historyIndividualStudent').value=rows[i].id;historyIndividualDetail(ctx,rows);$('historyIndividualDetail').scrollIntoView({block:'nearest'})};row.cells[0].replaceChildren(b);
+  const v=rows[i].skills[metric].delta;row.cells[6].className=v===null?'':v>0?'history-positive':v<0?'history-negative':'';
+ }
+ historyIndividualDetail(ctx,rows);$('historyIndividualExport').disabled=!rows.length;
+}
+function historyExportIndividuals(){
+ const ctx=historyContext();if(!ctx)return;const {rows}=historyIndividualSelection(ctx);if(!rows.length)return;
+ const wb=XLSX.utils.book_new(),heads=['Student ID','Name','Past class','Current class','Past major','Current major','Past level','Current level','Past date','Current date','Past CEFR','Current CEFR',...metrics.flatMap(([,l])=>[ctx.pastName+' '+l,ctx.nowName+' '+l,l+' change'])];
+ const dataRows=rows.map(r=>[r.id,r.name,r.pastClass,r.nowClass,r.pastMajor,r.nowMajor,r.pastLevel,r.nowLevel,r.pastDate,r.nowDate,r.pastCEFR,r.nowCEFR,...metrics.flatMap(([k])=>[r.skills[k].past??'',r.skills[k].now??'',r.skills[k].delta??''])]);
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Past',ctx.pastName],['Current',ctx.nowName],['Attempt mode',ctx.mode],['Past master',ctx.pastMaster],['Current master',ctx.nowMaster],['Key','Student ID; duplicates excluded'],['Scope','Displayed individual rows; all six metrics'],['Privacy','Contains student IDs and names; manage according to institutional policy']]),'Settings');
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([heads,...dataRows]),'Individual growth');XLSX.writeFile(wb,'Versant_Individual_Growth.xlsx');
 }
 function historyChart(ctx){
  const rows=ctx.rows.filter(r=>r.k===$('historyMetric').value&&r.delta!==null),w=760,H=Math.max(115,rows.length*44+72),svg=graphBase(w,H,tr('平均得点の変化（今回 − 過去）','Change in mean score (current − past)'));
@@ -57,23 +102,23 @@ function historyRender(){
  $('historyMethod').textContent=ctx.type==='paired'?tr('同じ学生の比較：今回のクラス・専攻・レベルで分類。技能ごとに両時点の有効得点がある学生のみ。対応のあるt検定、95%信頼区間（未補正）、効果量 dz。Holm補正対象 '+ctx.family+' 検定。','Paired: grouped by current class/major/level. Complete score pairs per skill. Paired t-test, unadjusted 95% CI, dz. Holm family: '+ctx.family+'.'):tr('集団比較：各時点のクラスマスターで分類し、技能ごとの有効得点を使用。学生の重複があり得るため、有意差検定は行いません。平均差は個人の伸びを意味しません。','Cohort: grouped by each period’s class master, valid scores per skill. Descriptive only because students may overlap. Mean differences are not individual growth.');
  const f=v=>v===null?'—':Number(v.toFixed(2)).toString();
  pTable('historyTable',[tr('対象','Group'),'Metric',ctx.pastName+' N',ctx.nowName+' N',ctx.pastName+' '+tr('平均','Mean'),ctx.nowName+' '+tr('平均','Mean'),tr('平均差','Difference'),...(ctx.type==='paired'?[tr('上昇','Up'),tr('同点','Same'),tr('低下','Down'),'95% CI','dz','p','Holm p']:[])],ctx.rows.map(r=>[r.group,r.label,r.nPast,r.nNow,f(r.meanPast),f(r.meanNow),f(r.delta),...(ctx.type==='paired'?[r.up,r.same,r.down,r.lo===null?'—':f(r.lo)+' ～ '+f(r.hi),f(r.dz),iP(r.p),iP(r.adj)]:[])]));
- $('historyChart').replaceChildren(historyChart(ctx));
+ $('historyChart').replaceChildren(historyChart(ctx));historyRenderIndividuals(ctx);
 }
 async function historyLoad(){
- const token=++historyGeneration,b=$('historyLoad'),oldLogs=logs;b.disabled=true;historyPast=null;historyRender();
+ const token=++historyGeneration,b=$('historyLoad');b.disabled=true;historyPast=null;historyRender();
  try{
   const rf=Array.from($('historyRoster').files||[]),sf=Array.from($('historyResult').files||[]);
   if(!rf.length||!sf.length)throw Error(tr('過去の名簿と受験結果を選択してください。','Select the past roster and results.'));
   // readFiles writes import logs; isolate them from the current period.
-  logs=[];const roster=await readFiles(rf,'roster'),results=await readFiles(sf,'result');
+  const pastLogs=[],roster=await readFiles(rf,'roster',pastLogs),results=await readFiles(sf,'result',pastLogs);
   if(token!==historyGeneration)return;
   if(!roster.length||!results.length)throw Error(tr('過去データが空です。','Past dataset is empty.'));
   historyPast=calculate(roster,results,[],true);$('historyMessage').textContent=tr('過去データ読み込み完了：','Past data loaded: ')+historyPast.students.length+tr('人（名簿）',' roster students');historyRender();
  }catch(e){if(token===historyGeneration)$('historyMessage').textContent=e.message}
- finally{if(token===historyGeneration){logs=oldLogs;b.disabled=false}}
+ finally{if(token===historyGeneration)b.disabled=false}
 }
 function historyClear(){
- historyGeneration++;historyPast=null;for(const id of ['historyRoster','historyResult'])$(id).value='';
+ historyGeneration++;historyPast=null;for(const id of ['historyIndividualTable','historyIndividualSkillTable','historyTable','historyChart','historyIndividualStudent'])$(id).replaceChildren();$('historyIndividualSearch').value='';$('historyIndividualIdentity').textContent='';for(const id of ['historyRoster','historyResult'])$(id).value='';
  $('historyLoad').disabled=false;$('historyMessage').textContent='';$('historyOutput').hidden=true;$('historyExport').disabled=true;
 }
 function historyExport(){
@@ -83,7 +128,11 @@ function historyExport(){
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([fields,...c.rows.map(r=>fields.map(k=>r[k]??''))]),'Comparison');XLSX.writeFile(wb,'Versant_History_Comparison.xlsx');
 }
 function historyInit(){
+ $('historyIndividualExport').onclick=historyExportIndividuals;
+ for(const id of ['historyIndividualMetric','historyIndividualGroup','historyIndividualSort'])$(id).onchange=()=>{const ctx=historyContext();if(ctx)historyRenderIndividuals(ctx)};
+ $('historyIndividualSearch').oninput=()=>{const ctx=historyContext();if(ctx)historyRenderIndividuals(ctx)};
+ $('historyIndividualStudent').onchange=()=>{const ctx=historyContext();if(ctx)historyIndividualDetail(ctx,historyIndividualSelection(ctx).rows)};
  $('historyLoad').onclick=historyLoad;$('historyClear').onclick=historyClear;$('historyExport').onclick=historyExport;$('historyChartExport').onclick=()=>exportChart('historyChart');
  for(const id of ['historyType','historyGroup','historyAttempt','historyMaster','historyMetric','historyPastName','historyNowName'])$(id).onchange=historyRender;
- for(const id of ['historyRoster','historyResult'])$(id).onchange=()=>{historyPast=null;$('historyMessage').textContent=tr('変更後は過去データを読み込み直してください。','Load past data again after changes.');historyRender()};
+ for(const id of ['historyRoster','historyResult'])$(id).onchange=()=>{historyGeneration++;historyPast=null;$('historyLoad').disabled=false;$('historyMessage').textContent=tr('変更後は過去データを読み込み直してください。','Load past data again after changes.');historyRender()};
 }
