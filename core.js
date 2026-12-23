@@ -314,3 +314,19 @@ function spareAllocationSummary(roster,results){
  out.unknown=out.allocationUnknown;
  return out;
 }
+
+// Disjoint student counts for pending completion, not spare TIN row counts.
+function pendingRetryBreakdown(roster,students,results){
+ const tm=new Map(),rm=new Map(),sp=new Map(),sk=r=>JSON.stringify([group(r),r.id]);
+ for(const r of roster){if(r.tin)add(tm,r.tin,r);if(r.id&&isSpareTIN(r))add(sp,sk(r),r)}
+ for(const r of results)if(r.tin)add(rm,r.tin,r);
+ const empty=()=>({retried:0,registered:0,initialOnly:0,review:0,total:0});
+ const out={incomplete:empty(),notTaken:empty()};
+ for(const st of students){
+  if(st.count>0)continue;
+  const rows=sp.get(sk(st))||[],cats=rows.map(r=>spareTINCategory(r,(tm.get(r.tin)||[]).length,rm.get(r.tin)||[]));
+  const k=cats.includes('known')?'retried':cats.includes('review')?'review':rows.length?'registered':'initialOnly';
+  const v=out[st.hasMatchedResult?'incomplete':'notTaken'];v[k]++;v.total++;
+ }
+ return out;
+}
