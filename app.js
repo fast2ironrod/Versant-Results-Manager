@@ -5,7 +5,7 @@ const tr=(ja,en)=>lang==='ja'?ja:en, $=id=>document.getElementById(id);
 const aliases={no:['No.','No'],tin:['TIN(Test Identification Number)','Test Identification Number','TIN'],course:['開設科目名称','科目名','科目','Course','Course Name'],cls:['授業クラス','クラス','Class'],teacher:['成績担当教員_氏名','担当教員','教員名','Teacher','Instructor'],id:['学生証番号','学籍番号','学生番号','Student ID','Student Number'],name:['学生_氏名','学生氏名','氏名','Student Name','Name'],note:['備考','Notes','Remarks'],status:['Status'],date:['Completion Date'],overall:['Overall']};
 Object.assign(aliases,Object.fromEntries(resultColumns.map(([k,label])=>[k,[label]])));
 const col=(row,k)=>row.findIndex(v=>aliases[k].some(a=>h(a)===h(v)));
-async function readFiles(files,kind){
+async function readFiles(files,kind,importLogs=logs){
  const out=[];
  for(const f of files){
   let wb;
@@ -22,7 +22,7 @@ async function readFiles(files,kind){
    const needed=kind==='result'?['tin','status','overall']:['tin','id','name'];
    const indices=kind==='result'?[5,...Array.from({length:Math.min(50,a.length)},(_,i)=>i).filter(i=>i!==5)]:Array.from({length:Math.min(50,a.length)},(_,i)=>i);
    const row=indices.find(i=>a[i]&&needed.every(k=>col(a[i],k)>=0));
-   if(row===undefined){logs.push({f:f.name,sh,skip:true});continue}
+   if(row===undefined){importLogs.push({f:f.name,sh,skip:true});continue}
    found++;
    const ks=kind==='result'?['tin',...resultColumns.map(([k])=>k)]:fields;
    const cols=Object.fromEntries(ks.map(k=>[k,col(a[row],k)])),start=out.length;
@@ -39,10 +39,10 @@ async function readFiles(files,kind){
     if(kind!=='result'&&!r.cls){r.cls=wb.SheetNames.length===1&&files.length>1?f.name.replace(/\.[^.]+$/,''):sh;r.inferred=true}
     out.push(r);
    }
-   count+=out.length-start;logs.push({f:f.name,sh,row:row+1,count:out.length-start});
+   count+=out.length-start;importLogs.push({f:f.name,sh,row:row+1,count:out.length-start});
   }
   if(!found)throw Error(f.name+': '+tr('必要なヘッダーが見つかりません','Required headers not found'));
-  if(!count)logs.push({f:f.name,sh:'',empty:true});
+  if(!count)importLogs.push({f:f.name,sh:'',empty:true});
  }
  return out;
 }
