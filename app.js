@@ -150,7 +150,7 @@ function renderResultSummary(){
  const summary=el('div','student-summary compact-summary'),head=el('div','student-summary-heading');
  head.append(el('div','student-summary-label',tr('学生数の照合','Student count reconciliation')),el('span','muted',tr('全体（絞り込み前）','Before filters')));summary.append(head);
  const formula=el('div','compact-formula'),term=(label,n,unit,kind)=>{const e=el('div','compact-term '+kind),num=el('div','compact-number');num.append(el('strong','',fmt(n)),el('span','compact-unit',unit));e.append(el('div','compact-term-label',label),num);return e};
- formula.append(term(tr('統合名簿 総行数','Merged roster rows'),x.total.total,tr('行',' rows'),'roster'),el('span','compact-operator','−'),term(tr('学生数から除外','Excluded rows'),x.excluded.total,tr('行',' rows'),'excluded'),el('span','compact-operator','＝'),term(tr('学生数','Students'),data.students.length,tr('人',''),'students'),el('span',x.consistent&&v.excludedOK?'reconcile-ok':'reconcile-error',x.consistent&&v.excludedOK?tr('✓ 一致','✓ Matches'):tr('不一致','Mismatch')));summary.append(formula);
+ formula.append(term(tr('統合名簿 総行数','Merged roster rows'),x.total.total,tr('行',' rows'),'roster'),el('span','compact-operator','−'),term(x.excluded.regular===0&&x.included.total===x.included.regular?tr('予備TIN数','Spare TIN count'):tr('予備TIN等の除外行','Excluded rows (spares etc.)'),x.excluded.total,tr('行',' rows'),'excluded'),el('span','compact-operator','＝'),term(tr('学生数','Students'),data.students.length,tr('人',''),'students'),el('span',x.consistent&&v.excludedOK?'reconcile-ok':'reconcile-error',x.consistent&&v.excludedOK?tr('✓ 一致','✓ Matches'):tr('不一致','Mismatch')));summary.append(formula);
  const labels={
   completed:[tr('受験済み（完了）','Completed'),'done'],
   incomplete:[tr('受験未完了（照合済み）','Incomplete (matched)'),'warn'],
