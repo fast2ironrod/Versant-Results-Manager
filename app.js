@@ -172,10 +172,9 @@ function renderResultSummary(){
  };
  const groups=[
   {title:tr('① 学生数の内訳','① Students'),list:v.students,total:x.included.total,ok:v.studentsOK&&x.included.total===data.students.length,kind:'students',unit:tr('人','')},
-  {title:tr('② 除外行の内訳','② Excluded rows'),list:v.excluded,total:x.excluded.total,ok:v.excludedOK,kind:'excluded',unit:tr('行',' rows')},
-  {title:tr('③ 予備TINの内訳','③ Spare TIN rows'),list:v.spare,total:v.spareTotal,ok:v.spareOK&&v.spareTotal===data.roster.filter(isSpareTIN).length,kind:'spare',unit:tr('行',' rows')}
+
  ];
- const studentSpare=x.hasResults?studentSpareBreakdown(data.roster,data.students,raw.results):null;
+ const studentSpare=x.hasResults?studentSpareBreakdown(data.roster,data.students,raw.results):null,allocation=x.hasResults?studentSpareAllocation(data.roster,data.students):null,merged=mergedExclusionBreakdown(x);
  const grid=el('div','compact-group-grid');
  for(const g of groups){
   const box=el('section','compact-group '+g.kind),top=el('div','compact-group-top'),total=el('div','compact-group-total');
@@ -185,27 +184,41 @@ function renderResultSummary(){
    const [label,color]=labels[k],r=el('div','compact-list-row '+color+(n===0?' zero':'')),num=el('div','compact-list-num');
    num.append(el('strong','',fmt(n)));if(g.kind==='students'&&x.hasResults)num.append(el('small','',g.total?(100*n/g.total).toFixed(1)+'%':'—'));
    r.append(el('span','compact-list-label',label),num);list.append(r);
-   if(g.kind==='students'&&studentSpare?.[k]){
-    const s=studentSpare[k],sub=el('div','student-spare-sub');
-    for(const [key,label] of [['used',tr('予備TIN使用者','Spare TIN users')],['noActivity',tr('初回TIN使用者','Initial TIN users')],...(s.review?[['review',tr('予備TIN要確認','Spare TIN review')]]:[])]){
-     const cell=el('div','student-spare-cell '+key+(s[key]===0?' zero':''));
-     cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell);
-    }
-    sub.setAttribute('aria-label',tr('予備TIN使用状況（学生数）','Spare TIN activity (students)'));list.append(sub);
-    if(s.used+s.noActivity+s.review!==n)list.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
-   }
+   if(g.kind==='students'&&studentSpare?.[k]&&(k==='completed'||k==='incomplete')){
+    const s=k==='incomplete'?allocation:studentSpare[k],sub=el('div','student-spare-sub');
+    const items=k==='incomplete'?[['allocated',tr('予備TIN配布者','Spare TIN allocated')],['initialOnly',tr('初回TINのみ保有者','Initial TIN only')]]:[['used',tr('予備TIN使用者','Spare TIN users')],['noActivity',tr('初回TIN使用者','Initial TIN users')]];
+    if(s.review)items.push(['review',tr('予備TIN要確認','Spare TIN review')]);
+    for(const [key,label] of items){const cell=el('div','student-spare-cell '+(key==='allocated'?'used':key)+(s[key]===0?' zero':''));cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell)}
+    sub.setAttribute('aria-label',k==='incomplete'?tr('予備TIN配布状況（学生数）','Spare TIN allocation (students)'):tr('予備TIN使用状況（学生数）','Spare TIN activity (students)'));list.append(sub);
+    if(items.reduce((n,[key])=>n+s[key],0)!==n)list.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
+   }else if(k==='notTaken'&&studentSpare?.notTaken.review){list.append(el('small','reconcile-error',tr('予備TIN要確認：','Spare TIN review: ')+fmt(studentSpare.notTaken.review)+tr(' 人',' students')))}
   }
   const eq=el('div','compact-group-equation');eq.append(el('span','',g.list.map(([,n])=>fmt(n)).join(' + ')+' = '+fmt(g.total)),el('span',g.ok?'reconcile-ok':'reconcile-error',g.ok?tr('✓','✓'):tr('不一致','Mismatch')));
   box.append(list,eq);
   if(g.kind==='students'&&studentSpare){
    const s=studentSpare.total,t=el('div','student-spare-total');
    t.append(el('span','',tr('予備TIN使用者（学生数）','Spare TIN users (students)')),el('strong','',fmt(s.used)),el('small','',tr('人','')));
-   box.append(t,el('small','compact-reference',tr('各行の小さい数字は予備TINの使用状況です。初回TIN使用者は予備TINの使用形跡が確認できない学生（未受験者も含む）を指します。使用者不明のTINは本人に割り当てず、重複等は要確認に分類します。','Small numbers show student-level spare use. Initial TIN users means students without confirmed spare TIN activity, including unmatched students. Unidentified TINs are not assigned to students; ambiguous records are reviewed.')));
+   box.append(t,el('small','compact-reference',tr('受験済みは使用の形跡で分類します。受験未完了の配布者は返却名簿に学生証番号が登録された一意の予備TINがある学生です。実際の配布は名簿からの推定です。使用者不明のTINは学生に割り当てません。','Completed students are classified by test activity. For incomplete students, allocation is inferred from a uniquely identified spare row with a student ID in the returned roster. Unidentified TINs are not assigned to students.')));
   }
   if(g.kind==='spare')box.append(el('small','compact-reference',tr('①・②に含まれる予備TIN行の再集計。学生数には足しません。','A breakdown of spare rows already counted in ① and ②; do not add again.')));
   grid.append(box);
  }
- summary.append(grid);
+ const box=el('section','compact-group excluded merged-exclusion'),top=el('div','compact-group-top'),total=el('div','compact-group-total');
+ total.append(el('strong','',fmt(merged.excluded)),el('span','compact-unit',tr('行',' rows')));
+ top.append(el('div','compact-group-label',tr('② 除外行・予備TINの内訳','② Excluded rows and spare TINs')),total);box.append(top);
+ const spareHead=el('div','merged-spare-head');spareHead.append(el('span','',tr('予備TIN総数','All spare TIN rows')),el('strong','',fmt(merged.spareTotal)),el('small','',tr('うち除外 ','Excluded: ')+fmt(merged.spareExcluded)+tr(' 行',' rows')));box.append(spareHead);
+ const list=el('div','merged-spare-list'),colHead=el('div','merged-spare-row merged-col-head');colHead.append(el('span','',tr('区分','Category')),el('span','',tr('全件数','All rows')),el('span','',tr('うち除外','Excluded')));list.append(colHead);
+ for(const item of merged.spare){
+  const [label,color]=labels[item.key]||[tr('予備TIN','Spare TIN'),''];
+  const r=el('div','merged-spare-row '+color);r.append(el('span','',label),el('strong','merged-all'+(item.total?'':' zero'),fmt(item.total)),el('strong','merged-deduct'+(item.excluded?'':' zero'),fmt(item.excluded)));list.append(r);
+ }
+ const sub=el('div','merged-spare-row merged-subtotal');sub.append(el('span','',tr('予備TIN 小計','Spare subtotal')),el('strong','merged-all',fmt(merged.spareTotal)),el('strong','merged-deduct',fmt(merged.spareExcluded)));list.append(sub);
+ const inc=el('small','compact-reference',tr('予備TINのうち学生数に算入：','Spare rows counted as students: ')+fmt(merged.spareIncluded)+tr(' 行',' rows'));list.append(inc);
+ const otherHead=el('div','merged-other-head',tr('その他の除外行（非予備TIN）','Other excluded rows (non-spare)'));list.append(otherHead);
+ for(const item of merged.other){const [label,color]=labels[item.key],r=el('div','merged-spare-row '+color);r.append(el('span','',label),el('span','merged-all','—'),el('strong','merged-deduct'+(item.excluded?'':' zero'),fmt(item.excluded)));list.append(r)}
+ const end=el('div','merged-spare-row merged-subtotal');end.append(el('span','',tr('除外行 合計','Excluded total')),el('span','merged-all','—'),el('strong','merged-deduct',fmt(merged.excluded)));list.append(end);
+ const eq=el('div','compact-group-equation');eq.append(el('span','',fmt(merged.spareExcluded)+' + '+fmt(merged.otherExcluded)+' = '+fmt(x.excluded.total)),el('span',merged.consistent?'reconcile-ok':'reconcile-error',merged.consistent?'✓':tr('不一致','Mismatch')));
+ box.append(list,eq);grid.append(box);summary.append(grid);
  if(x.hasResults){
   const n=x.total.unknown,p=el('div','compact-pending '+(n?'pending':'clear'));
   p.append(el('span','',tr('予備TIN 使用者不明','Unidentified spare TIN users')),el('strong','',fmt(n)),el('span','',n?tr('件 — 担当教員への確認が必要（目標0件）',' — confirm with instructors (target 0)'):tr('件（目標達成）',' — target met')));
