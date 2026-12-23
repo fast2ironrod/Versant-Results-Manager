@@ -54,12 +54,47 @@ function facultyClassChart(rows,title){
  });
  facultyLevels.forEach(([label],i)=>{const x=35+(i%5)*210,y=bottom+44+Math.floor(i/5)*26;svg.append(svgNode('rect',{x,y:y-12,width:17,height:13,fill:facultyColors[i]}),svgNode('text',{x:x+24,y,fill:'#18344d'},label))});return svg;
 }
+// Aligned CEFR bands: every row uses the same columns, colors and 0–100% scale.
+function facultyAlignedData(rows){
+ return rows.map(r=>({...r,bands:facultyLevels.map(([label],i)=>({label,n:r.counts[i]||0,pct:r.n?100*(r.counts[i]||0)/r.n:null,color:facultyColors[i]}))}));
+}
+function facultyAlignedChart(rows,title){
+ const data=facultyAlignedData(rows),left=245,cell=112,right=16,top=78,rowH=57,w=left+cell*facultyLevels.length+right,h=top+rowH*data.length+35,svg=graphBase(w,h,title);
+ svg.append(svgNode('text',{x:16,y:44,fill:'#526779','font-size':11},tr('各セルのバーは共通の0–100%尺度。上段＝割合、下段＝件数。','Every cell uses a shared 0–100% bar scale. Percentage above, count below.')));
+ svg.append(svgNode('text',{x:16,y:67,fill:'#18344d','font-weight':600},tr('比較対象（有効N）','Group (valid N)')));
+ facultyLevels.forEach(([label],j)=>{
+  const x=left+j*cell;
+  svg.append(svgNode('rect',{x:x+5,y:49,width:cell-10,height:4,rx:2,fill:facultyColors[j]}),svgNode('text',{x:x+cell/2,y:67,'text-anchor':'middle',fill:'#18344d','font-size':13,'font-weight':650},label),svgNode('line',{x1:x,x2:x,y1:top-4,y2:top+rowH*data.length,stroke:'#e2e8ee'}));
+ });
+ data.forEach((r,i)=>{
+  const y=top+i*rowH,full=String(r.rowLabel),short=full.length>27?full.slice(0,26)+'…':full;
+  if(i%2===0)svg.append(svgNode('rect',{x:0,y,width:w,height:rowH,fill:'#f6f9fb'}));
+  const label=svgNode('text',{x:16,y:y+21,fill:'#18344d','font-weight':i===0?700:550,'font-size':12},short);
+  label.append(svgNode('title',{},full));svg.append(label,svgNode('text',{x:16,y:y+39,fill:'#526779','font-size':11},'N = '+r.n));
+  r.bands.forEach((b,j)=>{
+   const x=left+j*cell,barX=x+8,barW=cell-16,group=svgNode('g',{'aria-label':full+' / '+b.label+': '+(b.pct===null?tr('データなし','No valid data'):b.n+' ('+pFmt(b.pct)+'%)')});
+   group.append(svgNode('title',{},full+' / '+b.label+' — '+(b.pct===null?tr('有効得点なし','No valid scores'):b.n+' / '+r.n+' ('+pFmt(b.pct)+'%)')));
+   if(b.pct===null){group.append(svgNode('text',{x:x+cell/2,y:y+26,'text-anchor':'middle',fill:'#8796a3'},'—'))}
+   else{
+    group.append(svgNode('text',{x:x+cell/2,y:y+17,'text-anchor':'middle','font-size':14,'font-weight':b.n?700:400,fill:b.n?'#18344d':'#8796a3'},b.pct.toFixed(1)+'%'),svgNode('rect',{x:barX,y:y+23,width:barW,height:8,rx:3,fill:'#e3eaf0'}));
+    if(b.n)group.append(svgNode('rect',{x:barX,y:y+23,width:barW*b.pct/100,height:8,rx:3,fill:b.color}));
+    group.append(svgNode('text',{x:x+cell/2,y:y+45,'text-anchor':'middle','font-size':10,fill:'#526779'},String(b.n)));
+   }
+   svg.append(group);
+  });
+  svg.append(svgNode('line',{x1:0,x2:w,y1:y+rowH,y2:y+rowH,stroke:'#dfe6ed'}));
+ });
+ svg.append(svgNode('text',{x:16,y:h-13,'font-size':11,fill:'#526779'},tr('0%は該当者なし、—は有効得点なし。欠損・範囲外は分母から除外。','0% = no records in band; — = no valid scores. Missing and out-of-range scores excluded.')));
+ return svg;
+}
 function renderFacultyClasses(c,a){
  const groups=a.grouping==='all'?[]:facultyClassGroups({...c,records:a.records},a.grouping),detail=analysisDetail(a),selected=detail.id,metric=$('facultyClassMetric').value;
  $('facultyClassMetric').disabled=!!selected;
  const rows=facultyClassRows(c,groups,selected,metric),label=metrics.find(([k])=>k===metric)[1];
  $('facultyClassSummary').textContent=tr('比較グループ数','Groups')+': '+groups.length+' / '+detail.name;
- $('facultyClassChart').replaceChildren(facultyClassChart(rows,selected?tr('選択グループと学部全体：技能別CEFR','Selected group vs faculty: CEFR by metric'):tr('グループ別CEFR分布','CEFR distribution by group')+' — '+label));
+ const title=selected?tr('選択グループと学部全体：技能別CEFR','Selected group vs faculty: CEFR by metric'):tr('グループ別CEFR分布','CEFR distribution by group')+' — '+label;
+ const aligned=$('facultyClassView').value==='aligned';
+ $('facultyClassChart').replaceChildren(aligned?facultyAlignedChart(rows,title):facultyClassChart(rows,title));
  pTable('facultyClassTable',[tr('対象','Group'),'N',tr('欠損','Missing'),tr('範囲外','Out of range'),...facultyLevels.map(([name])=>name)],rows.map(r=>[r.rowLabel,r.n,r.missing,r.invalid,...r.counts.map(n=>n+' ('+(r.n?pFmt(100*n/r.n)+'%':'—')+')')]));
 }
 function appendFacultyClassExport(wb,c,a){
