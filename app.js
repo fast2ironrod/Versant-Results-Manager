@@ -182,10 +182,20 @@ function renderResultSummary(){
  const spare=section(tr('② 予備TINの内訳','② Spare TINs'),merged.spareTotal,tr('件',' rows'),'spare'),tl=el('div','compact-list');
  if(retry){
   const d=spareAllocationSummary(data.roster,raw.results);
+  const pending=el('div','student-unknown-reference '+(d.unknownUser?'pending':'clear'));
+  const title=el('div','student-unknown-heading');
+  title.append(el('span','',tr('参考：受験履歴あり・使用者不明','Reference: test activity, user unidentified')));
+  const count=el('div','student-unknown-count');count.append(el('strong','',fmt(d.unknownUser)),el('small','',tr('件',' TIN rows')));title.append(count);pending.append(title);
+  const sub=el('div','student-spare-sub');
+  for(const [l,n] of [[tr('再受験完了','Retest completed'),retry.unknownCompletedTIN],[tr('再受験未完了','Retest incomplete'),retry.unknownIncompleteTIN]]){
+   const b=el('div','student-spare-cell');b.append(el('span','',l),el('strong','',fmt(n)));sub.append(b);
+  }
+  pending.append(sub,el('small','compact-reference',tr('既存学生の再受験記録です。本人の特定までは上の学生数に加算しません。','Retest records of existing students; not added to the student counts above until identified.')));
+  if(d.unknownUser){const b=el('button','compact-link',tr('使用者未確認一覧','Unconfirmed users'));b.type='button';b.onclick=()=>{tab='unknown';render()};pending.append(b)}
+  students.append(pending);
   tl.append(row(tr('配布確認済み','Confirmed allocation'),d.confirmed,'done'));
-  for(const [l,n,cls] of [[tr('受験完了・使用者確認済み','Completed; user identified'),d.completed,'done'],[tr('受験未完了・使用者確認済み','Incomplete; user identified'),d.incomplete,'warn'],[tr('受験履歴あり・使用者不明','Test activity; user unidentified'),d.unknownUser,'danger'],[tr('名簿登録あり・受験履歴なし','Roster registration; no activity'),d.registeredNoActivity,'']]){
-   const r=row(l,n,cls,true);if(cls==='danger'){r.classList.add('simple-unknown');if(n){const b=el('button','compact-link',tr('使用者未確認一覧','Unconfirmed users'));b.type='button';b.onclick=()=>{tab='unknown';render()};r.firstChild.append(b)}}
-   tl.append(r);
+  for(const [l,n,cls] of [[tr('受験完了・使用者確認済み','Completed; user identified'),d.completed,'done'],[tr('受験未完了・使用者確認済み','Incomplete; user identified'),d.incomplete,'warn'],[tr('使用者不明（①参照）','User unidentified (see ①)'),d.unknownUser,'danger'],[tr('名簿登録あり・受験履歴なし','Roster registration; no activity'),d.registeredNoActivity,'']]){
+   const r=row(l,n,cls,true);if(cls==='danger')r.classList.add('simple-unknown');tl.append(r);
   }
   tl.append(row(tr('配布状況不明','Allocation unknown'),d.unknown));
   if(d.review){tl.append(row(tr('要確認（重複・Status等）','Review (duplicates or status)'),d.review,'warn'));tl.append(el('small','compact-reference',tr('要確認のうち配布の形跡あり：'+fmt(d.confirmedReview)+' 件。重複等の確認後に振り分けます。','Review rows with allocation evidence: '+fmt(d.confirmedReview)+'. Classify after resolving issues.')))}
