@@ -293,3 +293,24 @@ function integratedRetryBreakdown(roster,students,results){
  }
  return out;
 }
+
+// Allocation is evidenced by a registered ID or actual test activity.
+// Assigned/idle records alone are not evidence of distribution.
+function spareAllocationSummary(roster,results){
+ const tm=new Map(),rm=new Map();
+ for(const r of roster)if(r.tin)add(tm,r.tin,r);
+ for(const r of results)if(r.tin)add(rm,r.tin,r);
+ const out={completed:0,incomplete:0,unknownUser:0,registeredNoActivity:0,allocationUnknown:0,review:0,confirmedReview:0,unknownReview:0,total:0,confirmed:0,unknown:0};
+ for(const r of roster){
+  if(!isSpareTIN(r))continue;
+  const hits=rm.get(r.tin)||[],cat=spareTINCategory(r,(tm.get(r.tin)||[]).length,hits),evidence=!!r.id||hits.some(tinActivity);
+  out.total++;
+  if(cat==='review'){out.review++;out[evidence?'confirmedReview':'unknownReview']++}
+  else if(cat==='known')out[completed(hits[0].status)?'completed':'incomplete']++;
+  else if(cat==='unknown')out.unknownUser++;
+  else out[r.id?'registeredNoActivity':'allocationUnknown']++;
+ }
+ out.confirmed=out.completed+out.incomplete+out.unknownUser+out.registeredNoActivity;
+ out.unknown=out.allocationUnknown;
+ return out;
+}
