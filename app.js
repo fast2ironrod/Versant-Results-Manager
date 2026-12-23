@@ -174,7 +174,7 @@ function renderResultSummary(){
   {title:tr('① 学生数の内訳','① Students'),list:v.students,total:x.included.total,ok:v.studentsOK&&x.included.total===data.students.length,kind:'students',unit:tr('人','')},
 
  ];
- const studentSpare=x.hasResults?studentSpareBreakdown(data.roster,data.students,raw.results):null,allocation=x.hasResults?studentSpareAllocation(data.roster,data.students):null,merged=mergedExclusionBreakdown(x);
+ const studentSpare=x.hasResults?studentSpareBreakdown(data.roster,data.students,raw.results):null,allocation=x.hasResults?{incomplete:studentSpareAllocation(data.roster,data.students),notTaken:studentSpareAllocation(data.roster,data.students,'notTaken')}:null,merged=mergedExclusionBreakdown(x);
  const grid=el('div','compact-group-grid');
  for(const g of groups){
   const box=el('section','compact-group '+g.kind),top=el('div','compact-group-top'),total=el('div','compact-group-total');
@@ -184,21 +184,21 @@ function renderResultSummary(){
    const [label,color]=labels[k],r=el('div','compact-list-row '+color+(n===0?' zero':'')),num=el('div','compact-list-num');
    num.append(el('strong','',fmt(n)));if(g.kind==='students'&&x.hasResults)num.append(el('small','',g.total?(100*n/g.total).toFixed(1)+'%':'—'));
    r.append(el('span','compact-list-label',label),num);list.append(r);
-   if(g.kind==='students'&&studentSpare?.[k]&&(k==='completed'||k==='incomplete')){
-    const s=k==='incomplete'?allocation:studentSpare[k],sub=el('div','student-spare-sub');
-    const items=k==='incomplete'?[['allocated',tr('予備TIN配布者','Spare TIN allocated')],['initialOnly',tr('初回TINのみ保有者','Initial TIN only')]]:[['used',tr('予備TIN使用者','Spare TIN users')],['noActivity',tr('初回TIN使用者','Initial TIN users')]];
+   if(g.kind==='students'&&studentSpare?.[k]&&(k==='completed'||k==='incomplete'||k==='notTaken')){
+    const s=k==='completed'?studentSpare[k]:allocation[k],sub=el('div','student-spare-sub');
+    const items=k!=='completed'?[['allocated',tr('予備TIN配布者','Spare TIN allocated')],['initialOnly',tr('初回TINのみ保有者','Initial TIN only')]]:[['used',tr('予備TIN使用者','Spare TIN users')],['noActivity',tr('初回TIN使用者','Initial TIN users')]];
     if(s.review)items.push(['review',tr('予備TIN要確認','Spare TIN review')]);
     for(const [key,label] of items){const cell=el('div','student-spare-cell '+(key==='allocated'?'used':key)+(s[key]===0?' zero':''));cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell)}
-    sub.setAttribute('aria-label',k==='incomplete'?tr('予備TIN配布状況（学生数）','Spare TIN allocation (students)'):tr('予備TIN使用状況（学生数）','Spare TIN activity (students)'));list.append(sub);
+    sub.setAttribute('aria-label',k!=='completed'?tr('予備TIN配布状況（学生数）','Spare TIN allocation (students)'):tr('予備TIN使用状況（学生数）','Spare TIN activity (students)'));list.append(sub);
     if(items.reduce((n,[key])=>n+s[key],0)!==n)list.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
-   }else if(k==='notTaken'&&studentSpare?.notTaken.review){list.append(el('small','reconcile-error',tr('予備TIN要確認：','Spare TIN review: ')+fmt(studentSpare.notTaken.review)+tr(' 人',' students')))}
+   }
   }
   const eq=el('div','compact-group-equation');eq.append(el('span','',g.list.map(([,n])=>fmt(n)).join(' + ')+' = '+fmt(g.total)),el('span',g.ok?'reconcile-ok':'reconcile-error',g.ok?tr('✓','✓'):tr('不一致','Mismatch')));
   box.append(list,eq);
   if(g.kind==='students'&&studentSpare){
    const s=studentSpare.total,t=el('div','student-spare-total confirmed-spare-highlight');
    t.append(el('span','',tr('予備TIN使用者（学生数）','Spare TIN users (students)')),el('strong','',fmt(s.used)),el('small','',tr('人','')));
-   box.append(t,el('small','compact-reference',tr('受験済みは使用の形跡で分類します。受験未完了の配布者は返却名簿に学生証番号が登録された一意の予備TINがある学生です。実際の配布は名簿からの推定です。使用者不明のTINは学生に割り当てません。','Completed students are classified by test activity. For incomplete students, allocation is inferred from a uniquely identified spare row with a student ID in the returned roster. Unidentified TINs are not assigned to students.')));
+   box.append(t,el('small','compact-reference',tr('受験済みは使用の形跡で分類します。受験未完了・未受験の配布者は返却名簿に学生証番号が登録された一意の予備TINがある学生です。実際の配布は名簿からの推定です。使用者不明のTINは学生に割り当てません。','Completed students are classified by test activity. For incomplete and unmatched students, allocation is inferred from a uniquely identified spare row with a student ID in the returned roster. Unidentified TINs are not assigned to students.')));
   }
   if(g.kind==='spare')box.append(el('small','compact-reference',tr('①・②に含まれる予備TIN行の再集計。学生数には足しません。','A breakdown of spare rows already counted in ① and ②; do not add again.')));
   grid.append(box);
