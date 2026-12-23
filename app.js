@@ -242,13 +242,42 @@ function renderResultSummary(){
    for(const l of ['Status',tr('初回TIN','Initial TIN'),tr('予備TIN','Spare TIN'),...(showOther?[tr('区分不明','Unclassified')]:[]),tr('合計','Total')])hr.append(el('th','',l));
    thead.append(hr);table.append(thead);
    const keys=['initial','spare',...(showOther?['unclassified']:[]),'total'];
-   const appendStatus=(parent,label,r)=>{const line=el('tr');line.append(el('th','status-name',label));for(const k of keys)line.append(el('td',(k==='total'?'status-total ':'')+(r[k]===0?'status-zero':''),fmt(r[k])));parent.append(line)};
-   for(const r of errors.rows)appendStatus(body,r.status||tr('Statusなし','No status'),r);
+   const statusHelp=(status,reason=null)=>{
+    if(reason!==null){
+     if(reason==='Not Scored (1)')return tr('音声や回答の質が採点に適さない状態。小声、不明瞭な発話、騒音、英語以外の発話、無関係な回答などが考えられます。','Audio or response quality is unsuitable for scoring; possible causes include quiet or unclear speech, noise, non-English speech or irrelevant responses.');
+     if(reason==='Not Scored (2)')return tr('採点に必要な回答音声が不足。回答数の少なさ、沈黙、小さすぎる声などが考えられます。','Insufficient response audio for scoring; possible causes include too few answers, silence or very quiet speech.');
+     return tr('Overallから公式ガイドに記載されたタイプ1・2の理由を特定できません。元の結果や回答音声を確認してください。','The Overall field does not identify a type 1 or 2 reason described in the guide. Check the original result or response audio.');
+    }
+    const k=key(status).toLowerCase().replace(/[\s_-]+/g,'');
+    const notes={
+     latehangup:tr('途中終了して再開できない状態、またはアプリ等で終了後の回答データが未送信の状態です。通信障害とは限りません。','Interrupted without a resumption option, or response data not uploaded after completion in an app/client. Not necessarily a network failure.'),
+     inprogress:tr('受験中、または再開可能な一時中断の状態です。','Test in progress or temporarily paused with possible resumption.'),
+     started:tr('受験開始を示す記録です。終了状況は別途確認してください。','Start recorded; check completion separately.'),
+     validated:tr('TINの認証が済み、システム上は使用済み扱いです。受験完了を意味しません。','TIN validated and treated as used by the system; not proof of completion.'),
+     unscorable:tr('受験は終了したものの採点不可と判定された状態です。OverallのNot Scored区分で理由を確認できます。','Test ended but could not be scored. Check the Not Scored category in Overall.'),
+     error:tr('採点がシステム上の問題で完了しなかった状態です。','Scoring did not finish because of a system problem.'),
+     uploadpending:tr('回答データの送信待ちです。公式FAQの案内に従って受験端末で送信状況を確認してください。','Response upload pending. Check upload on the test device using the official FAQ.'),
+     '':tr('Statusの記録がありません。得点・日時などの使用形跡があるため表示しています。','Status missing; included because other activity evidence exists.')
+    };
+    return notes[k]||tr('このStatusの詳細は公式ガイドで確認できていません。元の結果や販売元の案内を確認してください。','This status is not documented in the referenced guide. Check the original results or provider guidance.');
+   };
+   const appendStatus=(parent,label,r,child=false,help=null)=>{const line=el('tr',child?'status-detail-row':''),th=el('th','status-name',label);
+    if(help){const d=el('details','status-help'),q=el('summary','', '?'),p=el('div','status-help-text',help);q.title=help;q.setAttribute('aria-label',label+' '+tr('の説明',' explanation'));d.append(q,p);th.append(d)}
+    line.append(th);for(const k of keys)line.append(el('td',(k==='total'?'status-total ':'')+(r[k]===0?'status-zero':''),fmt(r[k])));parent.append(line)};
+   for(const r of errors.rows){
+    appendStatus(body,r.status||tr('Statusなし','No status'),r,false,statusHelp(r.status));
+    for(const d of r.details)appendStatus(body,d.reason||tr('詳細不明（その他・空欄）','Reason unspecified (other/blank)'),d,true,statusHelp(r.status,d.reason));
+   }
    appendStatus(foot,tr('合計','Total'),errors.totals);table.append(body,foot);const wrap=el('div','status-breakdown-scroll');wrap.append(table);ep.append(wrap);
   }else ep.append(el('div','status-empty',tr('該当する記録はありません。','No relevant records.')));
   if(errors.duplicateResults||errors.missingTIN)ep.append(el('small','reconcile-error',tr('集計外（要確認）：結果重複 '+fmt(errors.duplicateResults)+' TIN／TINなし '+fmt(errors.missingTIN)+' 行','Excluded for review: duplicate results '+fmt(errors.duplicateResults)+' TINs / missing TIN '+fmt(errors.missingTIN)+' rows')));
-  ep.append(el('small','compact-reference',tr('結果ファイルのStatusをTIN単位で集計。完了・未開始のみの記録は除外。In Progress等の未完了も含み、すべてが技術的エラーとは限りません。後に再受験で完了した学生の初回エラーも含みます。','Counts by TIN and recorded Status. Completed and idle-only records are excluded. Includes incomplete statuses such as In Progress, not necessarily technical errors. Initial errors are included even if a later retest was completed.')));
-  spare.append(ep);
+  ep.append(el('small','compact-reference',tr('結果ファイルのStatusをTIN単位で集計。Unscorableの下位行はOverallの内訳で、合計に重複加算しません。各行の「？」で説明を表示。完了・未開始のみの記録は除外。In Progress等の未完了も含み、すべてが技術的エラーとは限りません。後に再受験で完了した学生の初回エラーも含みます。','Counts by TIN and recorded Status. Unscorable subrows partition Overall reasons and are not added again. Select ? for explanations. Completed and idle-only records are excluded. Includes incomplete statuses such as In Progress, not necessarily technical errors. Initial errors are included even if a later retest was completed.')));
+  const sources=el('div','status-guide-links');
+  sources.append(el('span','',tr('説明の出典：','Definitions: ')));
+  for(const [label,url] of [[tr('管理者ガイド p.15','Administrator guide p.15'),'https://www.versant.jp/_common/_js/pdfjs/web/tool_T1_SK3_UserGuide_Brief.pdf#page=15'],[tr('公式FAQ','Official FAQ'),'https://www.versant.jp/forcorporate/faq']]){
+   const link=el('a','',label);link.href=url;link.target='_blank';link.rel='noopener noreferrer';sources.append(link);
+  }
+  ep.append(sources);spare.append(ep);
 
  }else{
   for(const [k,n] of v.spare)tl.append(row(labels[k][0],n,labels[k][1]));
