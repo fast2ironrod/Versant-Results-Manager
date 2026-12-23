@@ -234,3 +234,43 @@ function mergedExclusionBreakdown(x){
  const spareTotal=sum(spare,'total'),spareExcluded=sum(spare,'excluded'),spareIncluded=sum(spare,'included'),otherExcluded=sum(other,'excluded');
  return {spare,other,spareTotal,spareExcluded,spareIncluded,otherExcluded,excluded:spareExcluded+otherExcluded,consistent:spare.every(r=>r.total===r.excluded+r.included)&&spareTotal===spareExcluded+spareIncluded&&spareExcluded+otherExcluded===x.excluded.total};
 }
+
+// Recovery workflow: initial completion takes precedence; a spare completion
+// counts as recovery only when there is no confirmed initial completion.
+function retryWorkflow(roster,students,results){
+ const tm=new Map(),rm=new Map(),byStudent=new Map(),sk=r=>JSON.stringify([group(r),r.id]);
+ for(const r of roster){if(r.tin)add(tm,r.tin,r);if(r.id)add(byStudent,sk(r),r)}
+ for(const r of results)if(r.tin)add(rm,r.tin,r);
+ const out={students:students.length,initialCompleted:0,recovered:0,completionReview:0,allocated:0,allocatedIncomplete:0,allocatedInitialCompleted:0,allocatedReview:0,allocationUnknown:0,usedStudents:0,knownCompletedTIN:0,knownIncompleteTIN:0,unknownCompletedTIN:0,unknownIncompleteTIN:0,unusedAllocatedTIN:0,unusedUnallocatedTIN:0,reviewTIN:0,noInitialRow:0};
+ for(const r of roster){
+  if(!isSpareTIN(r))continue;
+  const hits=rm.get(r.tin)||[],cat=spareTINCategory(r,(tm.get(r.tin)||[]).length,hits),done=hits.length===1&&completed(hits[0].status);
+  if(cat==='known')out[done?'knownCompletedTIN':'knownIncompleteTIN']++;
+  else if(cat==='unknown')out[done?'unknownCompletedTIN':'unknownIncompleteTIN']++;
+  else if(cat==='unused')out[r.id?'unusedAllocatedTIN':'unusedUnallocatedTIN']++;
+  else out.reviewTIN++;
+ }
+ for(const st of students){
+  const rows=byStudent.get(sk(st))||[],initial=rows.filter(r=>!isSpareTIN(r)),spares=rows.filter(isSpareTIN),allocated=spares.some(r=>r.tin&&(tm.get(r.tin)||[]).length===1);
+  const initialDone=st.attempts.some(r=>!isSpareTIN(r)),spareDone=st.attempts.some(isSpareTIN);
+  // An ambiguous initial result could change attribution of recovery.
+  const initialAmbiguous=initial.some(r=>!r.tin||(tm.get(r.tin)||[]).length!==1||(rm.get(r.tin)||[]).length>1);
+  if(!initial.length)out.noInitialRow++;
+  if(initialDone)out.initialCompleted++;
+  else if(spareDone&&initial.length&&!initialAmbiguous)out.recovered++;
+  else if(st.count>0)out.completionReview++;
+  if(allocated){
+   out.allocated++;
+   if(initialDone)out.allocatedInitialCompleted++;
+   else if(st.count>0&&(!initial.length||initialAmbiguous))out.allocatedReview++;
+   else if(!st.count)out.allocatedIncomplete++;
+  }else if(spares.length)out.allocationUnknown++;
+  if(spares.some(r=>spareTINCategory(r,(tm.get(r.tin)||[]).length,rm.get(r.tin)||[])==='known'))out.usedStudents++;
+ }
+ out.retryEligible=out.recovered+out.allocatedIncomplete;
+ out.initialRate=out.students?100*out.initialCompleted/out.students:null;
+ out.allocationRate=out.students?100*out.allocated/out.students:null;
+ out.recoveryRate=out.retryEligible?100*out.recovered/out.retryEligible:null;
+ out.finalRate=out.students?100*(out.initialCompleted+out.recovered+out.completionReview)/out.students:null;
+ return out;
+}
