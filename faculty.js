@@ -41,15 +41,15 @@ function facultyClassGroups(c,grouping='class'){
  return analysisBuckets(c.records,grouping).map(g=>({...g,stats:facultyStats(g.rs,c.target),records:g.rs.length}));
 }
 function facultyClassRows(c,groups,selected,metric){
- const base={name:tr('学部全体','Faculty total'),stats:c.stats};
+ const base={name:tr('学部全体','Faculty total'),stats:c.stats,isFaculty:true,id:null};
  const cls=groups.find(g=>g.id===selected);
- if(cls)return facultyMetrics.flatMap(k=>[base,cls].map(g=>({...g.stats.find(r=>r.k===k),rowLabel:g.stats.find(r=>r.k===k).label+' / '+g.name})));
- return [base,...groups].map(g=>({...g.stats.find(r=>r.k===metric),rowLabel:g.name}));
+ if(cls)return facultyMetrics.flatMap(k=>[base,cls].map(g=>({...g.stats.find(r=>r.k===k),rowLabel:g.stats.find(r=>r.k===k).label+' / '+g.name,isFaculty:!!g.isFaculty,groupId:g.id})));
+ return [base,...groups].map(g=>({...g.stats.find(r=>r.k===metric),rowLabel:g.name,isFaculty:!!g.isFaculty,groupId:g.id}));
 }
 function facultyClassChart(rows,title){
  const w=1100,left=350,right=35,span=w-left-right,bottom=48+rows.length*38,h=bottom+100,svg=graphBase(w,h,title);
  for(let j=0;j<=4;j++){const x=left+j*span/4;svg.append(svgNode('line',{x1:x,x2:x,y1:38,y2:bottom,stroke:'#dce4eb'}),svgNode('text',{x,y:bottom+16,'text-anchor':'middle',fill:'#526779'},j*25+'%'))}
- rows.forEach((r,i)=>{const y=46+i*38,full=r.rowLabel+' (n='+r.n+')',short=full.length>38?full.slice(0,37)+'…':full,lab=svgNode('text',{x:left-10,y:y+17,'text-anchor':'end',fill:'#18344d'},short);lab.append(svgNode('title',{},full));svg.append(lab);if(!r.n){svg.append(svgNode('text',{x:left+8,y:y+17,fill:'#526779'},'—'));return}let x=left;
+ rows.forEach((r,i)=>{const y=46+i*38;if(r.isFaculty)svg.append(svgNode('rect',{x:0,y:y-3,width:w,height:34,fill:'#e5f0fb'}));const full=r.rowLabel+' (n='+r.n+')',short=full.length>38?full.slice(0,37)+'…':full,lab=svgNode('text',{x:left-10,y:y+17,'text-anchor':'end',fill:'#18344d'},short);lab.append(svgNode('title',{},full));svg.append(lab);if(!r.n){svg.append(svgNode('text',{x:left+8,y:y+17,fill:'#526779'},'—'));return}let x=left;
  r.counts.forEach((n,j)=>{if(!n)return;const pct=n/r.n*100,bw=span*n/r.n,rect=svgNode('rect',{x,y,width:bw,height:26,fill:facultyColors[j],stroke:'#fff','stroke-width':.5});rect.append(svgNode('title',{},full+' / '+facultyLevels[j][0]+': '+n+' ('+pFmt(pct)+'%)'));svg.append(rect);if(bw>=42)svg.append(svgNode('text',{x:x+bw/2,y:y+17,'text-anchor':'middle','font-size':11,fill:[0,1,6,7,8,9].includes(j)?'#fff':'#192c38'},pct.toFixed(1)+'%'));x+=bw});
  });
  facultyLevels.forEach(([label],i)=>{const x=35+(i%5)*210,y=bottom+44+Math.floor(i/5)*26;svg.append(svgNode('rect',{x,y:y-12,width:17,height:13,fill:facultyColors[i]}),svgNode('text',{x:x+24,y,fill:'#18344d'},label))});return svg;
@@ -58,8 +58,8 @@ function facultyClassChart(rows,title){
 function facultyAlignedData(rows){
  return rows.map(r=>({...r,bands:facultyLevels.map(([label],i)=>({label,n:r.counts[i]||0,pct:r.n?100*(r.counts[i]||0)/r.n:null,color:facultyColors[i]}))}));
 }
-function facultyAlignedChart(rows,title){
- const data=facultyAlignedData(rows),left=245,cell=112,right=16,top=78,rowH=57,w=left+cell*facultyLevels.length+right,h=top+rowH*data.length+35,svg=graphBase(w,h,title);
+function facultyAlignedChart(rows,title,showTests=false){
+ const data=facultyAlignedData(rows),left=245,cell=112,right=16,top=78,rowH=showTests?72:57,w=left+cell*facultyLevels.length+right,h=top+rowH*data.length+35,svg=graphBase(w,h,title);
  svg.append(svgNode('text',{x:16,y:44,fill:'#526779','font-size':11},tr('各セルのバーは共通の0–100%尺度。上段＝割合、下段＝件数。','Every cell uses a shared 0–100% bar scale. Percentage above, count below.')));
  svg.append(svgNode('text',{x:16,y:67,fill:'#18344d','font-weight':600},tr('比較対象（有効N）','Group (valid N)')));
  facultyLevels.forEach(([label],j)=>{
@@ -68,18 +68,28 @@ function facultyAlignedChart(rows,title){
  });
  data.forEach((r,i)=>{
   const y=top+i*rowH,full=String(r.rowLabel),short=full.length>27?full.slice(0,26)+'…':full;
-  if(i%2===0)svg.append(svgNode('rect',{x:0,y,width:w,height:rowH,fill:'#f6f9fb'}));
-  const label=svgNode('text',{x:16,y:y+21,fill:'#18344d','font-weight':i===0?700:550,'font-size':12},short);
+  if(r.isFaculty||i%2===0)svg.append(svgNode('rect',{x:0,y,width:w,height:rowH,fill:r.isFaculty?'#e5f0fb':'#f6f9fb'}));
+  const label=svgNode('text',{x:16,y:y+21,fill:'#18344d','font-weight':r.isFaculty?700:550,'font-size':12},short);
   label.append(svgNode('title',{},full));svg.append(label,svgNode('text',{x:16,y:y+39,fill:'#526779','font-size':11},'N = '+r.n));
+  if(showTests&&!r.isFaculty&&r.inference){
+   const t=r.inference.omnibus;
+   svg.append(svgNode('text',{x:16,y:y+57,fill:t.adj!==null&&t.adj<.05?'#175b8c':'#526779','font-size':10},t.adj===null?tr('分布全体：検定不可','Overall: not testable'):tr('分布全体 p補正=','Overall adj. p=')+iP(t.adj)+iStars(t.adj)));
+  }
   r.bands.forEach((b,j)=>{
    const x=left+j*cell,barX=x+8,barW=cell-16,group=svgNode('g',{'aria-label':full+' / '+b.label+': '+(b.pct===null?tr('データなし','No valid data'):b.n+' ('+pFmt(b.pct)+'%)')});
    group.append(svgNode('title',{},full+' / '+b.label+' — '+(b.pct===null?tr('有効得点なし','No valid scores'):b.n+' / '+r.n+' ('+pFmt(b.pct)+'%)')));
    if(b.pct===null){group.append(svgNode('text',{x:x+cell/2,y:y+26,'text-anchor':'middle',fill:'#8796a3'},'—'))}
    else{
-    group.append(svgNode('text',{x:x+cell/2,y:y+17,'text-anchor':'middle','font-size':14,'font-weight':b.n?700:400,fill:b.n?'#18344d':'#8796a3'},b.pct.toFixed(1)+'%'),svgNode('rect',{x:barX,y:y+23,width:barW,height:8,rx:3,fill:'#e3eaf0'}));
+    group.append(svgNode('text',{x:x+cell/2,y:y+17,'text-anchor':'middle','font-size':14,'font-weight':b.n?700:400,fill:b.n?'#18344d':'#8796a3'},b.pct.toFixed(1)+'%'),svgNode('rect',{x:barX,y:y+23,width:barW,height:8,rx:3,fill:r.isFaculty?'#cddff0':'#e3eaf0'}));
     if(b.n)group.append(svgNode('rect',{x:barX,y:y+23,width:barW*b.pct/100,height:8,rx:3,fill:b.color}));
     group.append(svgNode('text',{x:x+cell/2,y:y+45,'text-anchor':'middle','font-size':10,fill:'#526779'},String(b.n)));
    }
+   const t=showTests?r.inference?.bands[j]:null;
+   if(t&&t.adj!==null&&t.adj<.05){
+    const mark=(t.diff>0?'▲':'▼')+iStars(t.adj),color=t.diff>0?'#087e78':'#b33442';
+    group.append(svgNode('text',{x:x+cell/2,y:y+61,'text-anchor':'middle','font-size':12,'font-weight':700,fill:color},mark));
+   }
+   if(t)group.append(svgNode('title',{},full+' / '+b.label+' — '+tr('検定有効N（対象／その他）','Test N (group/rest)')+' '+t.n+'/'+t.m+'; '+tr('割合差','Difference')+' '+pFmt(t.diff)+' pp; p='+iP(t.p)+'; Holm='+iP(t.adj)));
    svg.append(group);
   });
   svg.append(svgNode('line',{x1:0,x2:w,y1:y+rowH,y2:y+rowH,stroke:'#dfe6ed'}));
@@ -87,14 +97,83 @@ function facultyAlignedChart(rows,title){
  svg.append(svgNode('text',{x:16,y:h-13,'font-size':11,fill:'#526779'},tr('0%は該当者なし、—は有効得点なし。欠損・範囲外は分母から除外。','0% = no records in band; — = no valid scores. Missing and out-of-range scores excluded.')));
  return svg;
 }
+// Exact two-sided Fisher p for one CEFR band vs all other bands.
+// Margins are fixed; sum probabilities no greater than the observed probability.
+function cefrFisher(a,b,c,d){
+ const n=a+b,m=c+d,k=a+c,N=n+m;
+ if(!n||!m||!k||k===N)return null;
+ const lo=Math.max(0,k-m),hi=Math.min(n,k);
+ const logChoose=(x,y)=>iLogGamma(x+1)-iLogGamma(y+1)-iLogGamma(x-y+1);
+ const denom=logChoose(N,k),logs=[];
+ for(let x=lo;x<=hi;x++)logs.push(logChoose(n,x)+logChoose(m,k-x)-denom);
+ const observed=logs[a-lo],max=Math.max(...logs);
+ let sum=0,total=0;
+ for(const v of logs){const w=Math.exp(v-max);total+=w;if(v<=observed+1e-10)sum+=w}
+ return Math.min(1,sum/total);
+}
+// Regularized upper incomplete gamma, for Pearson chi-square survival.
+function cefrGammaQ(a,x){
+ if(x===0)return 1;
+ if(x<a+1){let sum=1/a,term=sum;for(let j=1;j<=10000;j++){term*=x/(a+j);sum+=term;if(Math.abs(term)<=Math.abs(sum)*1e-14)break}return Math.max(0,Math.min(1,1-sum*Math.exp(-x+a*Math.log(x)-iLogGamma(a))))}
+ let b=x+1-a,c=1e300,d=1/b,h=d;
+ for(let j=1;j<=10000;j++){const an=-j*(j-a);b+=2;d=an*d+b;if(Math.abs(d)<1e-300)d=1e-300;c=b+an/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;const delta=d*c;h*=delta;if(Math.abs(delta-1)<1e-14)break}
+ return Math.max(0,Math.min(1,Math.exp(-x+a*Math.log(x)-iLogGamma(a))*h));
+}
+function cefrOmnibus(a,b){
+ const n=a.reduce((s,v)=>s+v,0),m=b.reduce((s,v)=>s+v,0),N=n+m,active=a.map((v,i)=>[v,b[i]]).filter(([x,y])=>x+y>0),df=active.length-1;
+ const r={n,m,df,chi:null,v:null,p:null,adj:null,minExpected:null,smallExpected:null,reason:''};
+ if(!n||!m||df<1)return {...r,reason:'Insufficient variation or sample'};
+ let chi=0,min=Infinity,small=0;
+ for(const [x,y] of active){const e=(x+y)*n/N,f=(x+y)*m/N;chi+=(x-e)**2/e+(y-f)**2/f;min=Math.min(min,e,f);small+=Number(e<5)+Number(f<5)}
+ const ratio=small/(2*active.length),ok=min>=1&&ratio<=.2;
+ return {...r,chi,v:Math.sqrt(chi/N),minExpected:min,smallExpected:ratio,p:ok?cefrGammaQ(df/2,chi/2):null,reason:ok?'':'Sparse expected counts'};
+}
+function cefrCounts(rs,k){
+ const counts=facultyLevels.map(()=>0);for(const r of rs){const j=facultyLevel(score(r[k]));if(j>=0)counts[j]++}return counts;
+}
+function cefrInference(c,a){
+ const valid=['latest','first','best'].includes(a.mode)&&a.grouping!=='all';
+ if(!valid)return {valid:false,tests:[],family:0,excluded:0};
+ // Keep one observation per student, excluding all ambiguous repeated IDs.
+ const ids=new Map(),eligible=c.records.filter(r=>s(r.id)&&s(r.cls));for(const r of eligible){const k=s(r.id).normalize('NFKC');ids.set(k,(ids.get(k)||0)+1)}
+ const clean=eligible.filter(r=>ids.get(s(r.id).normalize('NFKC'))===1),visible=new Set(a.records),shown=clean.filter(r=>visible.has(r));
+ const groups=analysisBuckets(shown,a.grouping),tests=[];
+ for(const g of groups){
+  const rest=clean.filter(r=>analysisGroupId(r,a.grouping)!==g.id);
+  for(const k of facultyMetrics){
+   const own=cefrCounts(g.rs,k),ref=cefrCounts(rest,k),n=own.reduce((x,y)=>x+y,0),m=ref.reduce((x,y)=>x+y,0);
+   const omnibus=cefrOmnibus(own,ref),bands=facultyLevels.map(([level],i)=>({level,n,m,own:own[i],rest:ref[i],ownPct:n?100*own[i]/n:null,restPct:m?100*ref[i]/m:null,diff:n&&m?100*(own[i]/n-ref[i]/m):null,p:cefrFisher(own[i],n-own[i],ref[i],m-ref[i]),adj:null}));
+   tests.push({id:g.id,name:g.name,k,label:metrics.find(([id])=>id===k)[1],omnibus,bands});
+  }
+ }
+ const family=iAdjust(tests.flatMap(t=>[t.omnibus,...t.bands]),'holm');
+ return {valid,tests,family,excluded:c.records.length-clean.length};
+}
+function cefrInferenceRows(ctx,selected,metric){
+ return ctx.tests.filter(t=>selected?t.id===selected:t.k===metric);
+}
+function renderCEFRInference(ctx,selected,metric){
+ const show=$('facultySignificance').checked,rows=cefrInferenceRows(ctx,selected,metric);
+ $('facultyInferencePanel').hidden=!show;
+ $('facultyInferenceNote').textContent=!ctx.valid?tr('有意差表示には、比較単位を全体以外にし、集計対象を最新・初回・最高Overallのいずれかにしてください。','Choose a grouping other than Overall and latest, first or best per student.'):tr('比較：表示グループ対、そのグループを除いた学部全体。Holm補正対象 ','Comparison: displayed group vs faculty excluding the entire group. Holm family: ')+ctx.family+tr(' 検定。学生ID不明・重複等で検定から除外 ',' tests. Excluded ambiguous or repeated records: ')+ctx.excluded+tr(' 件。','.');
+ pTable('facultyOmnibusTable',[tr('対象','Group'),'Metric','N','N (rest)','χ²','df','Cramér’s V','p','Holm p',tr('判定','Status')],rows.map(t=>{const r=t.omnibus;return [t.name,t.label,r.n,r.m,pFmt(r.chi),r.df,pFmt(r.v),iP(r.p),iP(r.adj),r.reason==='Sparse expected counts'?tr('期待度数不足','Sparse expected counts'):r.reason?tr('検定不可','Not testable'):iStars(r.adj)||'n.s.']}));
+ pTable('facultyBandTestTable',[tr('対象','Group'),'Metric','CEFR','N','N (rest)',tr('対象 %','Group %'),tr('その他 %','Rest %'),tr('割合差 (pp)','Difference (pp)'),'p','Holm p'],rows.flatMap(t=>t.bands.map(b=>[t.name,t.label,b.level,b.n,b.m,pFmt(b.ownPct),pFmt(b.restPct),pFmt(b.diff),iP(b.p),iP(b.adj)+iStars(b.adj)])));
+}
+function appendCEFRInferenceExport(wb,c,a){
+ const ctx=cefrInference(c,a),meta=[['Comparison','Visible groups vs faculty excluding entire target group; same mode and Delivery'],['Correction','Holm across all calculable omnibus and band tests for visible groups and four metrics'],['Family tests',ctx.family],['Excluded records',ctx.excluded],['Status',ctx.valid?'OK':'Unsupported grouping or attempt mode'],['Omnibus','Pearson chi-square; omit if any expected count <1 or >20% expected counts <5'],['Band tests','Two-sided Fisher exact; band vs all other bands'],['Verification','New inferential sheet is not covered by existing R verification'],[]];
+ const rows=[...meta,['Group','Metric','N','N rest','Chi-square','df','Cramer V','Minimum expected','Fraction expected <5','p','Holm p','Status'],...ctx.tests.map(t=>{const r=t.omnibus;return [t.name,t.label,r.n,r.m,r.chi??'',r.df,r.v??'',r.minExpected??'',r.smallExpected??'',r.p??'',r.adj??'',r.reason]}),[],['Group','Metric','CEFR','Group valid N','Rest valid N','Group band N','Rest band N','Group %','Rest %','Difference pp','p','Holm p'],...ctx.tests.flatMap(t=>t.bands.map(b=>[t.name,t.label,b.level,b.n,b.m,b.own,b.rest,b.ownPct??'',b.restPct??'',b.diff??'',b.p??'',b.adj??'']))];
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'CEFR significance');
+}
 function renderFacultyClasses(c,a){
  const groups=a.grouping==='all'?[]:facultyClassGroups({...c,records:a.records},a.grouping),detail=analysisDetail(a),selected=detail.id,metric=$('facultyClassMetric').value;
  $('facultyClassMetric').disabled=!!selected;
  const rows=facultyClassRows(c,groups,selected,metric),label=metrics.find(([k])=>k===metric)[1];
  $('facultyClassSummary').textContent=tr('比較グループ数','Groups')+': '+groups.length+' / '+detail.name;
  const title=selected?tr('選択グループと学部全体：技能別CEFR','Selected group vs faculty: CEFR by metric'):tr('グループ別CEFR分布','CEFR distribution by group')+' — '+label;
- const aligned=$('facultyClassView').value==='aligned';
- $('facultyClassChart').replaceChildren(aligned?facultyAlignedChart(rows,title):facultyClassChart(rows,title));
+ const aligned=$('facultyClassView').value==='aligned',show=$('facultySignificance').checked,ctx=show?cefrInference(c,a):{valid:false,tests:[],family:0,excluded:0};
+ const annotated=rows.map(r=>({...r,inference:r.isFaculty?null:ctx.tests.find(t=>t.id===r.groupId&&t.k===r.k)}));
+ $('facultyClassChart').replaceChildren(aligned?facultyAlignedChart(annotated,title,show&&ctx.valid):facultyClassChart(rows,title));
+ renderCEFRInference(ctx,selected,metric);
  pTable('facultyClassTable',[tr('対象','Group'),'N',tr('欠損','Missing'),tr('範囲外','Out of range'),...facultyLevels.map(([name])=>name)],rows.map(r=>[r.rowLabel,r.n,r.missing,r.invalid,...r.counts.map(n=>n+' ('+(r.n?pFmt(100*n/r.n)+'%':'—')+')')]));
 }
 function appendFacultyClassExport(wb,c,a){
@@ -112,4 +191,5 @@ function appendFacultyExport(wb,a){
  const c=facultyContext(a),rows=[['Scope','All loaded eligible records before class/instructor filters'],['Attempt mode',c.mode],['Delivery',c.delivery||'All'],['Target level (illustrative unless institution adopted)',c.level],['Target GSE',c.target],['Records',c.records.length],['CEFR mapping','GSE 10–90; lower boundaries inclusive; per-metric valid-score denominator'],...facultySources.map(url=>['Source',url]),[],facultyHeaders(),...c.stats.map(r=>facultyRow(r,c,pRound)),[],['Metric','Valid N',...facultyLevels.map(([n])=>n+' N'),...facultyLevels.map(([n])=>n+' %')],...c.stats.map(r=>[r.label,r.n,...r.counts,...r.counts.map(n=>r.n?pRound(100*n/r.n):'')])];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Faculty attainment');
  appendFacultyClassExport(wb,c,a);
+ if($('facultySignificance').checked)appendCEFRInferenceExport(wb,c,a);
 }
