@@ -174,6 +174,7 @@ function renderResultSummary(){
  const grid=el('div','compact-group-grid simple-summary-grid');
  const section=(title,n,unit,kind)=>{const box=el('section','compact-group '+kind),top=el('div','compact-group-top'),total=el('div','compact-group-total');total.append(el('strong','',fmt(n)),el('span','compact-unit',unit));top.append(el('div','compact-group-label',title),total);box.append(top);grid.append(box);return box};
  const row=(label,n,cls='',child=false)=>{const r=el('div','compact-list-row '+cls+(n===0?' zero':'')+(child?' simple-child':'')),num=el('div','compact-list-num');num.append(el('strong','',fmt(n)));r.append(el('span','compact-list-label',label),num);return r};
+ const rate=(r,label,value,n,total,unit=tr('人',' students'))=>{const info=el('div','inline-retry-rate');info.append(el('span','',label),el('strong','',value===null?'—':value.toFixed(1)+'%'),el('small','',fmt(n)+' / '+fmt(total)+unit));r.append(info);return r};
  const eq=(values,total,ok)=>{const r=el('div','compact-group-equation');r.append(el('span','',values.map(fmt).join(' + ')+' = '+fmt(total)),el('span',ok?'reconcile-ok':'reconcile-error',ok?'✓':tr('不一致','Mismatch')));return r};
  const students=section(tr('① 学生数の内訳','① Students'),data.students.length,tr('人',' students'),'students'),sl=el('div','compact-list');
  const doneGroup=el('div','student-status-group done-group'),pendingGroup=el('div','student-status-group pending-group');
@@ -181,10 +182,16 @@ function renderResultSummary(){
   const completedRows=[[tr('初回TINで完了','Completed on initial TIN'),retry.initialCompleted,'done'],[tr('予備TINで完了','Recovered on spare TIN'),retry.recovered,'done'],...(retry.completionReview?[[tr('完了経路要確認','Completion route review'),retry.completionReview,'warn']]:[])];
   const unconfirmedRows=v.students.filter(([k])=>k!=='completed').map(([k,n])=>[labels[k][0],n,labels[k][1]]);
   const done=x.rows.completed.total,unconfirmed=unconfirmedRows.reduce((n,r)=>n+r[1],0);
-  doneGroup.append(row(tr('受験完了（本人確認済み）','Completed (student identified)'),done,'done'));
-  for(const [label,n,cls] of completedRows)doneGroup.append(row(label,n,cls,true));
+  doneGroup.append(rate(row(tr('受験完了（本人確認済み）','Completed (student identified)'),done,'done'),tr('最終完了率','Final completion rate'),retry.finalRate,done,retry.students));
+  for(const [i,[label,n,cls]] of completedRows.entries()){
+   const r=row(label,n,cls,true);
+   if(i===0)rate(r,tr('初回完了率','Initial completion rate'),retry.initialRate,retry.initialCompleted,retry.students);
+   if(i===1)rate(r,tr('再受験完了率（本人特定済み）','Recovery rate (identified students)'),retry.recoveryRate,retry.recovered,retry.retryEligible);
+   doneGroup.append(r);
+  }
   pendingGroup.append(row(tr('受験完了未確認','Completion not yet confirmed'),unconfirmed,'danger'));
   for(const [label,n,cls] of unconfirmedRows)pendingGroup.append(row(label,n,cls,true));
+  const registeredPending=row(tr('うち予備TIN登録あり','Of these: spare TIN registered'),retry.allocatedIncomplete,'warn',true);registeredPending.classList.add('inline-retry-subset');pendingGroup.append(registeredPending);
   sl.append(doneGroup,pendingGroup);
   students.append(sl,eq([done,unconfirmed],data.students.length,v.studentsOK&&done+unconfirmed===data.students.length&&completedRows.reduce((n,r)=>n+r[1],0)===done));
  }else{
@@ -212,28 +219,20 @@ function renderResultSummary(){
   tl.append(row(tr('配布状況不明','Allocation unknown'),d.unknown));
   if(d.review){tl.append(row(tr('要確認（重複・Status等）','Review (duplicates or status)'),d.review,'warn'));tl.append(el('small','compact-reference',tr('要確認のうち配布の形跡あり：'+fmt(d.confirmedReview)+' 件。重複等の確認後に振り分けます。','Review rows with allocation evidence: '+fmt(d.confirmedReview)+'. Classify after resolving issues.')))}
   spare.append(tl,eq([d.confirmed,d.unknown,...(d.review?[d.review]:[])],merged.spareTotal,d.total===merged.spareTotal&&d.confirmed+d.unknown+d.review===d.total));
+  const registration=el('div','inline-registration');
+  registration.append(rate(row(tr('予備TIN登録済み学生','Students with registered spare TIN'),retry.allocated,'done'),tr('予備TIN登録率（学生）','Spare registration rate (students)'),retry.allocationRate,retry.allocated,retry.students));
+  registration.append(el('small','compact-reference',tr('学生単位の参考情報（上のTIN件数には加算しない）。','Student-level reference; not included in the TIN totals above.')));spare.append(registration);
   spare.append(el('small','compact-reference',tr('配布確認＝受験の形跡または名簿への学生証番号登録。Assigned等の未開始状態だけでは配布を確認しません。使用者不明の記録は学生数に加算しません。','Allocation is confirmed by test activity or student ID registration. Assigned/idle status alone is not evidence. Unidentified records are not added to student counts.')));
  }else{
-  for(const item of merged.spare)tl.append(row(labels[item.key][0],item.total,labels[item.key][1]));
-  spare.append(tl,eq(merged.spare.map(r=>r.total),merged.spareTotal,merged.consistent));
+  for(const [k,n] of v.spare)tl.append(row(labels[k][0],n,labels[k][1]));
+  spare.append(tl,eq(v.spare.map(r=>r[1]),merged.spareTotal,merged.consistent&&v.spare.reduce((n,r)=>n+r[1],0)===merged.spareTotal));
  }
  if(merged.spareIncluded||merged.otherExcluded)spare.append(el('small','reconcile-error',tr('例外：初回名簿行なし '+fmt(merged.spareIncluded)+' 人／その他の除外行 '+fmt(merged.otherExcluded)+' 行。詳細集計を確認してください。','Exception: missing initial roster row '+fmt(merged.spareIncluded)+' students / other excluded rows '+fmt(merged.otherExcluded)+'. Check details.')));
  summary.append(grid);
 
  if(retry){
-  const panel=el('section','compact-group retry-workflow'),heading=el('div','compact-group-top');
-  heading.append(el('div','compact-group-label',tr('③ 再受験措置の実績','③ Retest recovery outcomes')));panel.append(heading);
-  const cards=el('div','retry-kpi-grid'),pct=v=>v===null?'—':v.toFixed(1)+'%';
-  const kpi=(label,value,detail,cls='')=>{const card=el('div','retry-kpi '+cls);card.append(el('span','',label),el('strong','',value),el('small','',detail));cards.append(card)};
-  kpi(tr('初回TIN完了率','Initial completion rate'),pct(retry.initialRate),fmt(retry.initialCompleted)+' / '+fmt(retry.students)+tr(' 人',' students'));
-  kpi(tr('予備TIN登録率（学生）','Spare registration rate (students)'),pct(retry.allocationRate),fmt(retry.allocated)+' / '+fmt(retry.students)+tr(' 人',' students'));
-  kpi(tr('再受験による完了','Recovered on spare TIN'),fmt(retry.recovered)+tr(' 人',' students'),tr('初回完了に加わった学生数','Additional students completing'),'recovered');
-  kpi(tr('再受験完了率（配布確認済み）','Recovery rate (confirmed allocation)'),pct(retry.recoveryRate),fmt(retry.recovered)+' / '+fmt(retry.retryEligible)+tr(' 人',' students'),'recovered');
-  kpi(tr('予備TIN登録あり・完了未確認','Spare registered; completion unconfirmed'),fmt(retry.allocatedIncomplete)+tr(' 人',' students'),tr('未完了・未照合の合計','Incomplete and unmatched'),'warning');
-  kpi(tr('最終受験完了率','Final completion rate'),pct(retry.finalRate),fmt(x.rows.completed.total)+' / '+fmt(retry.students)+tr(' 人',' students'));
-  panel.append(cards,el('small','compact-reference',tr('再受験完了率の分母は、予備TINが本人に紐付け済みで初回完了が確認されておらず、完了経路を判定できる学生（再受験完了＋完了未確認）。使用者不明の記録は含めないため暫定値です。完了はStatusで判定し、得点の有無とは区別します。','Recovery denominator: spare TIN linked to the student, no confirmed initial completion, and classifiable completion route (recovered + completion unconfirmed). Unidentified records are excluded, so rates are provisional. Completion uses Status, not score availability.')));
-  if(retry.allocatedInitialCompleted||retry.allocatedReview||retry.allocationUnknown||retry.noInitialRow)panel.append(el('small','reconcile-error',tr('運用・照合要確認：初回完了後も予備TIN登録 '+fmt(retry.allocatedInitialCompleted)+' 人／完了経路不明の配布者 '+fmt(retry.allocatedReview)+' 人／配布記録要確認 '+fmt(retry.allocationUnknown)+' 人／初回名簿行なし '+fmt(retry.noInitialRow)+' 人','Review: initial completion with spare registration '+fmt(retry.allocatedInitialCompleted)+' / ambiguous recovery route '+fmt(retry.allocatedReview)+' / ambiguous allocation '+fmt(retry.allocationUnknown)+' / no initial row '+fmt(retry.noInitialRow))));
-  summary.append(panel);
+  students.append(el('small','compact-reference',tr('再受験完了率の分母は、予備TINが本人に紐付け済みで初回完了が確認されておらず、完了経路を判定できる学生（再受験完了＋完了未確認）。使用者不明の記録は含めないため暫定値です。完了はStatusで判定し、得点の有無とは区別します。','Recovery denominator: spare TIN linked to the student, no confirmed initial completion, and classifiable completion route (recovered + completion unconfirmed). Unidentified records are excluded, so rates are provisional. Completion uses Status, not score availability.')));
+  if(retry.allocatedInitialCompleted||retry.allocatedReview||retry.allocationUnknown||retry.noInitialRow)students.append(el('small','reconcile-error',tr('運用・照合要確認：初回完了後も予備TIN登録 '+fmt(retry.allocatedInitialCompleted)+' 人／完了経路不明の配布者 '+fmt(retry.allocatedReview)+' 人／配布記録要確認 '+fmt(retry.allocationUnknown)+' 人／初回名簿行なし '+fmt(retry.noInitialRow)+' 人','Review: initial completion with spare registration '+fmt(retry.allocatedInitialCompleted)+' / ambiguous recovery route '+fmt(retry.allocatedReview)+' / ambiguous allocation '+fmt(retry.allocationUnknown)+' / no initial row '+fmt(retry.noInitialRow))));
  }
 
  const details=el('details','compact-details');details.open=wasOpen;details.append(el('summary','',tr('詳細なクロス集計・その他の確認事項','Detailed cross-tab and review counts')));const target=el('div','compact-detail-target');details.append(target);summary.append(details);
