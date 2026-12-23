@@ -190,8 +190,19 @@ function renderResultSummary(){
    doneGroup.append(r);
   }
   pendingGroup.append(row(tr('受験完了未確認','Completion not yet confirmed'),unconfirmed,'danger'));
-  for(const [label,n,cls] of unconfirmedRows)pendingGroup.append(row(label,n,cls,true));
-  const registeredPending=row(tr('うち予備TIN登録あり','Of these: spare TIN registered'),retry.allocatedIncomplete,'warn',true);registeredPending.classList.add('inline-retry-subset');pendingGroup.append(registeredPending);
+  const pendingCounts=pendingRetryBreakdown(data.roster,data.students,raw.results);
+  for(const [key,n] of v.students.filter(([k])=>k!=='completed')){
+   const [label,cls]=labels[key];
+   pendingGroup.append(row(label,n,cls,true));
+   const b=pendingCounts[key];if(!b)continue;
+   const sub=el('div','pending-retry-detail');
+   const items=[['retried',tr('予備TINで再受験・未完了','Retested on spare; incomplete')],['registered',tr('予備TIN配布済み・再受験履歴なし','Spare allocated; no retest activity')],['initialOnly',tr('初回TINのみ配布','Initial TIN only')]];
+   for(const [k,l] of items)if(k!=='retried'||key==='incomplete'||b[k])sub.append(row(l,b[k],k==='retried'?'warn':'',true));
+   if(b.review)sub.append(row(tr('予備TIN要確認','Spare TIN review'),b.review,'warn',true));
+   if(b.total!==n||b.retried+b.registered+b.initialOnly+b.review!==n)sub.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
+   pendingGroup.append(sub);
+  }
+  pendingGroup.append(el('small','compact-reference',tr('「初回TINのみ配布」は本人に紐付く予備TIN登録がない学生の暫定分類です。使用者不明の予備TINは本人特定後に反映します。','Initial TIN only is provisional when no spare TIN is registered to the student. Unidentified spare records are reflected after matching.')));
   sl.append(doneGroup,pendingGroup);
   students.append(sl,eq([done,unconfirmed],data.students.length,v.studentsOK&&done+unconfirmed===data.students.length&&completedRows.reduce((n,r)=>n+r[1],0)===done));
  }else{
