@@ -85,6 +85,7 @@ function drawHistogram(values,metric,width){
 }
 function renderAnalysis(){
  if(!data?.hasResults)return;
+ if($('analysisSection').value==='history'){historyRender();return}
  const deliveries=[...new Set(data.allResults.map(r=>s(r.delivery)).filter(Boolean))].sort();options($('statDelivery'),deliveries.map(x=>[x,x]),true);
  const a=analysisSelection(),label=metrics.find(([k])=>k===a.metric)[1];
  cmRenderCoverage(a);const detail=analysisDetail(a);
