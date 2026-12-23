@@ -191,6 +191,15 @@ function renderResultSummary(){
     for(const [key,label] of items){const cell=el('div','student-spare-cell '+(key==='allocated'?'used':key)+(s[key]===0?' zero':''));cell.append(el('span','',label),el('strong','',fmt(s[key])));sub.append(cell)}
     sub.setAttribute('aria-label',k!=='completed'?tr('予備TIN配布状況（学生数）','Spare TIN allocation (students)'):tr('予備TIN使用状況（学生数）','Spare TIN activity (students)'));list.append(sub);
     if(items.reduce((n,[key])=>n+s[key],0)!==n)list.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
+    if(k==='notTaken'){
+     const count=x.total.unknown,p=el('div','compact-pending unmatched-spare-pending '+(count?'pending':'clear'));
+     const label=el('span','pending-spare-label',tr('参考：予備TIN使用済み・使用者不明','Reference: used spare TINs, user unknown'));
+     const num=el('span','pending-spare-number');num.append(el('strong','',fmt(count)),el('small','',tr('件',' TINs')));
+     p.append(label,num);
+     if(count){const b=el('button','compact-link',tr('使用者未確認一覧','Unconfirmed users'));b.type='button';b.onclick=()=>{tab='unknown';render()};p.append(b)}
+     p.append(el('small','pending-spare-note',count?tr('学生数には加算しません。使用者の特定後に受験状況を再集計します。','Not added to student counts. Recalculate after identifying the users.'):tr('使用者不明の予備TINはありません。','No used spare TINs with unidentified users.')));
+     list.append(p);
+    }
    }
   }
   const eq=el('div','compact-group-equation');eq.append(el('span','',g.list.map(([,n])=>fmt(n)).join(' + ')+' = '+fmt(g.total)),el('span',g.ok?'reconcile-ok':'reconcile-error',g.ok?tr('✓','✓'):tr('不一致','Mismatch')));
@@ -220,11 +229,7 @@ function renderResultSummary(){
  const eq=el('div','compact-group-equation');eq.append(el('span','',fmt(merged.spareTotal)+(merged.spareIncluded?' − '+fmt(merged.spareIncluded):'')+' + '+merged.other.map(item=>fmt(item.excluded)).join(' + ')+' = '+fmt(x.excluded.total)),el('span',merged.consistent?'reconcile-ok':'reconcile-error',merged.consistent?'✓':tr('不一致','Mismatch')));
  if(x.hasResults)list.append(el('small','compact-reference',tr('同じ緑色の項目は対応していますが、①は学生数、②はTIN行数です。1人が複数の予備TINを使うと件数は異なります。','Green highlights link related counts: ① counts students, ② counts TIN rows. Counts can differ when one student uses multiple spare TINs.')));
  box.append(list,eq);grid.append(box);summary.append(grid);
- if(x.hasResults){
-  const n=x.total.unknown,p=el('div','compact-pending '+(n?'pending':'clear'));
-  p.append(el('span','',tr('予備TIN 使用者不明','Unidentified spare TIN users')),el('strong','',fmt(n)),el('span','',n?tr('件 — 担当教員への確認が必要（目標0件）',' — confirm with instructors (target 0)'):tr('件（目標達成）',' — target met')));
-  if(n){const b=el('button','compact-link',tr('使用者未確認一覧','Unconfirmed users'));b.type='button';b.onclick=()=>{tab='unknown';render()};p.append(b)}summary.append(p);
- }
+
  const details=el('details','compact-details');details.open=wasOpen;details.append(el('summary','',tr('詳細なクロス集計・その他の確認事項','Detailed cross-tab and review counts')));const target=el('div','compact-detail-target');details.append(target);summary.append(details);
  // Keep detailed table available but out of the main view.
  renderDetailedResultSummary(target);root.replaceChildren(summary);
