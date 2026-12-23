@@ -399,7 +399,7 @@ function updateMode(){
 document.querySelectorAll('[name=taskMode]').forEach(el=>el.onchange=()=>{$('reset').click();const isMerge=taskMode()==='merge';document.querySelector('[name=sourceMode][value="'+(isMerge?'files':'sheets')+'"]').checked=true;$('roster').multiple=isMerge;updateMode()});
 $('lang').onchange=()=>{lang=$('lang').value;localize()};
 document.querySelectorAll('[name=sourceMode]').forEach(el=>el.onchange=()=>{$('roster').value='';$('roster').multiple=document.querySelector('[name=sourceMode]:checked').value==='files'});
-$('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true;raw=null;data=null;logs=[];$('msg').textContent=tr('読み込み中','Reading files');try{
+$('run').onclick=async()=>{historyClear();const b=$('run');b.disabled=true;$('out').hidden=true;raw=null;data=null;logs=[];$('msg').textContent=tr('読み込み中','Reading files');try{
  if(!window.XLSX)throw Error(tr('Excelライブラリを読み込めません。通信を確認してください','Excel library unavailable; check connection'));
  const merge=taskMode()==='merge';
  const rosterEl=$('roster'),resultEl=$('result');
@@ -412,7 +412,7 @@ $('run').onclick=async()=>{const b=$('run');b.disabled=true;$('out').hidden=true
  if(!base.length&&!extra.length)throw Error(tr('学生名簿を選択してください','Select a student roster'));
  raw={base,extra,results,hasResults:!merge};columnChoices.clear();exportChoices.clear();rerun();tab=raw.hasResults?'students':'roster';$('mode').value=merge?'roster':'all';$('mode').onchange();setup();$('msg').textContent=tr('処理完了','Complete');
  }catch(e){$('msg').textContent=e.message;raw=null;data=null}finally{b.disabled=false}};
-$('reset').onclick=()=>{for(const id of ['roster','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false;cmRender()};
+$('reset').onclick=()=>{historyClear();for(const id of ['roster','result','search'])$(id).value='';raw=null;data=null;logs=[];$('out').hidden=true;$('msg').textContent='';$('table').replaceChildren();$('stats').replaceChildren();$('log').textContent='';$('filter').replaceChildren();$('teacher').replaceChildren();$('classOut').replaceChildren();$('incomplete').checked=false;cmRender()};
 document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>{tab=el.dataset.tab;render()});
 for(const id of ['filter','teacher','incomplete'])$(id).onchange=render;$('search').oninput=render;
 $('exportType').onchange=renderExportColumns;
@@ -432,7 +432,8 @@ $('gradeDefault').onclick=()=>{$('gradeMatched').value='10';$('gradeUnmatched').
 for(const id of ['gradeMatched','gradeUnmatched'])$(id).oninput=()=>{$('gradeMessage').textContent=tr('変更後は「適用」を押してください。','Click Apply to use the new values.')};
 function updateAnalysisSection(){
  const v=$('analysisSection').value;
- for(const [k,id] of [['distribution','distributionPanel'],['strength','strengthPanel'],['comparison','comparisonPanel'],['relationships','relationshipPanel'],['benchmark','benchmarkPanel'],['inference','inferencePanel'],['faculty','facultyPanel']])$(id).hidden=v!==k;
+ for(const [k,id] of [['distribution','distributionPanel'],['strength','strengthPanel'],['comparison','comparisonPanel'],['relationships','relationshipPanel'],['benchmark','benchmarkPanel'],['inference','inferencePanel'],['faculty','facultyPanel'],['history','historyPanel']])$(id).hidden=v!==k;
+ $('historyStandardControls').hidden=v==='history';$('historyStandardNote').hidden=v==='history';$('historyStandardCoverage').hidden=v==='history';$('historyStandardExport').hidden=v==='history';
  $('statMetricWrap').hidden=v!=='distribution';$('statDetailWrap').hidden=['comparison','inference'].includes(v);$('radarOutlierWrap').hidden=!['comparison','benchmark'].includes(v);renderAnalysis();
 }
 $('analysisSection').onchange=updateAnalysisSection;
@@ -440,4 +441,4 @@ $('cmResetAnalysisFilters').onclick=()=>{for(const id of ['filter','teacher','st
 for(const id of ['statMetric','statMode','statGroup','statDetail','statDelivery','statBin','heatMode','heatContrast','heatNumbers','heatWeak','profileDrill','scatterX','scatterY','profileTarget','benchPercent','benchQuantile','benchCorrGroup','benchCorrX','benchCorrY','inferCorrection','inferDisplay','inferMetric','inferContrast','inferOutliers','radarOutliers','facultyGoal','facultyClassMetric','facultyClassView','facultySignificance','statLevel','statMajor'])$(id).onchange=renderAnalysis;
 for(const [id,chart] of [['profileBarsExport','profileBars'],['profileZExport','profileZ'],['profileRadarExport','profileRadar'],['profileBoxesExport','profileBoxes'],['profileScatterExport','profileScatter'],['profileTargetExport','profileTargetPlot'],['benchRadarExport','benchRadar'],['benchGapExport','benchGap'],['benchQuartileExport','benchQuartile'],['facultyDistributionExport','facultyDistribution'],['facultyAttainmentExport','facultyAttainment'],['facultyGapExport','facultyGap'],['facultyClassChartExport','facultyClassChart']])$(id).onclick=()=>exportChart(chart);
 $('statExport').onclick=exportAnalysis;$('verificationExport').onclick=exportVerification;$('statBoxExport').onclick=()=>exportChart('statBox');$('statHistExport').onclick=()=>exportChart('statHist');
-cmInit();localize();
+historyInit();cmInit();localize();
