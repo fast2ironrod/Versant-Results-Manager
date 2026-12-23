@@ -196,7 +196,7 @@ function renderResultSummary(){
    pendingGroup.append(row(label,n,cls,true));
    const b=pendingCounts[key];if(!b)continue;
    const sub=el('div','pending-retry-detail');
-   const items=[['retried',tr('予備TINで再受験・未完了','Retested on spare; incomplete')],['registered',tr('予備TIN配布済み・再受験履歴なし','Spare allocated; no retest activity')],['initialOnly',tr('初回TINのみ配布','Initial TIN only')]];
+   const items=[['initialOnly',tr('初回TINのみ配布','Initial TIN only')],['registered',tr('予備TIN配布済み・再受験履歴なし','Spare allocated; no retest activity')],['retried',tr('予備TINで再受験・未完了','Retested on spare; incomplete')]];
    for(const [k,l] of items)if(k!=='retried'||key==='incomplete'||b[k])sub.append(row(l,b[k],k==='retried'?'warn':'',true));
    if(b.review)sub.append(row(tr('予備TIN要確認','Spare TIN review'),b.review,'warn',true));
    if(b.total!==n||b.retried+b.registered+b.initialOnly+b.review!==n)sub.append(el('small','reconcile-error',tr('内訳不一致','Breakdown mismatch')));
