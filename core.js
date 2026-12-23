@@ -84,8 +84,9 @@ function calculate(roster,results,issues,hasResults,gradeSettings={matched:10,un
 // Identify spare TINs from the student roster's explicit remarks.
 const isSpareTIN=r=>/^(?:[←⇐⟵])?予備\(利用した場合学生証番号[・･]氏名を記入\)/.test(key(r.note).replace(/\s+/g,''));
 // Shared evidence rule for the spare and unconfirmed-user reports.
-const tinActivity=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||/^(in progress|started|inprogress|late[ _-]*hang[ _-]*up)$/i.test(key(r.status));
-const tinIdle=r=>/^(assigned|not started|unused|未受験|未開始|割当済み)$/i.test(key(r.status))||!s(r.status);
+const notScoredReason=v=>{const m=key(v).match(/^not\s*scored\s*\(\s*(\d+)\s*\)$/i);return m?'Not Scored ('+m[1]+')':null};
+const tinActivity=r=>completed(r.status)||score(r.overall)!==null||s(r.date)!==''||!!notScoredReason(r.overall)||!!notScoredReason(r.status)||/^(validated|unscorable|not scored|error|upload pending|in progress|started|inprogress|late[ _-]*hang[ _-]*up)$/i.test(key(r.status));
+const tinIdle=r=>/^(assigned|unassigned|not started|unused|未受験|未開始|割当済み)$/i.test(key(r.status))||!s(r.status);
 // Four mutually exclusive spare categories; "unused" means no evidence in the loaded results.
 function spareTINCategory(r,rosterMatches,resultMatches){
  if(!r.tin||rosterMatches!==1||resultMatches.length>1)return 'review';
@@ -345,8 +346,15 @@ function incompleteStatusBreakdown(roster,results){
   if(hits.length!==1){duplicateResults++;continue}
   const r=hits[0],matches=tm.get(tin)||[],kind=matches.length!==1?'unclassified':isSpareTIN(matches[0])?'spare':'initial';
   const label=key(r.status).replace(/\s+/g,' '),k=label.toLowerCase();
-  if(!rows.has(k))rows.set(k,{status:label,initial:0,spare:0,unclassified:0,total:0});
+  if(!rows.has(k))rows.set(k,{status:label,initial:0,spare:0,unclassified:0,total:0,details:[]});
   const x=rows.get(k);x[kind]++;x.total++;totals[kind]++;totals.total++;
+  if(k==='unscorable'){
+   const reason=notScoredReason(r.overall),detail=reason||'';
+   let child=x.details.find(d=>d.reason===detail);
+   if(!child){child={reason:detail,initial:0,spare:0,unclassified:0,total:0};x.details.push(child)}
+   child[kind]++;child.total++;
+  }
  }
+ for(const x of rows.values())x.details.sort((a,b)=>!a.reason?1:!b.reason?-1:a.reason.localeCompare(b.reason,'en',{numeric:true}));
  return {rows:[...rows.values()].sort((a,b)=>b.total-a.total||a.status.localeCompare(b.status)),totals,missingTIN,duplicateResults};
 }
